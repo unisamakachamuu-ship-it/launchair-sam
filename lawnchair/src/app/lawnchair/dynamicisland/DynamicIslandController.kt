@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.view.HapticFeedbackConstants
 import android.view.View
 import app.lawnchair.preferences2.PreferenceManager2
+import app.lawnchair.util.firstCached
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppComponent
 import com.android.launcher3.dagger.LauncherAppSingleton
@@ -506,7 +507,7 @@ class DynamicIslandController @Inject constructor(
     private fun resolveAccentColorInt(raw: Int): Int = if (raw == 0) 0xFF007FFF.toInt() else raw
 
     private fun <T> com.patrykmichalik.opto.core.PreferenceImpl<T, *>.getBlockingOrDefault(fallback: T): T =
-        runCatching { getFromPreferences(prefs2.getCachedPreferences()) }.getOrDefault(fallback)
+        runCatching { firstCached(prefs2) }.getOrDefault(fallback)
 
     override fun close() {
         stopCollectors()

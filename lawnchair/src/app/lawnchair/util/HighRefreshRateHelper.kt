@@ -24,7 +24,11 @@ object HighRefreshRateHelper {
             window.attributes = params
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            runCatching { window.setFrameRateBoostOnTouchEnabled(true) }
+            runCatching {
+                Window::class.java
+                    .getMethod("setFrameRateBoostOnTouchEnabled", Boolean::class.javaPrimitiveType)
+                    .invoke(window, true)
+            }
         }
         apply120HzView(window.decorView)
     }
@@ -46,9 +50,7 @@ object HighRefreshRateHelper {
             ?: supportedModes.maxByOrNull { it.refreshRate }
             ?: currentMode
 
-        val targetRate = bestMode.refreshRate.coerceAtLeast(120f).let { desired ->
-            if (bestMode.refreshRate >= 60f) bestMode.refreshRate else desired
-        }
+        val targetRate = if (bestMode.refreshRate >= 60f) bestMode.refreshRate else 120f
 
         var changed = false
         if (params.preferredDisplayModeId != bestMode.modeId) {
@@ -67,7 +69,12 @@ object HighRefreshRateHelper {
         if (view == null) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             runCatching {
-                view.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+                val categoryHigh = View::class.java
+                    .getField("REQUESTED_FRAME_RATE_CATEGORY_HIGH")
+                    .getFloat(null)
+                View::class.java
+                    .getMethod("setRequestedFrameRate", Float::class.javaPrimitiveType)
+                    .invoke(view, categoryHigh)
             }.onFailure {
                 Log.w(TAG, "Unable to set high frame rate category on view", it)
             }
