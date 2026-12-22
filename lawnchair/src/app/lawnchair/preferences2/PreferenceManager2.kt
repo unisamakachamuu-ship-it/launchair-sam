@@ -958,6 +958,16 @@ class PreferenceManager2 @Inject constructor(
         },
     )
 
+    val autoUpdateSam = preference(
+        key = booleanPreferencesKey(name = "enable_sam_auto_update"),
+        defaultValue = true,
+    )
+
+    val autoDownloadSamUpdate = preference(
+        key = booleanPreferencesKey(name = "enable_sam_auto_download"),
+        defaultValue = true,
+    )
+
     private inline fun <reified T> serializablePreference(
         key: Preferences.Key<String>,
         defaultValue: T,

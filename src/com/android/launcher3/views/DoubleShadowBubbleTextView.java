@@ -131,6 +131,7 @@ public class DoubleShadowBubbleTextView extends BubbleTextView {
         drawWithoutDot(canvas);
         canvas.restore();
 
+        drawHomeIconBorderIfNecessary(canvas);
         drawDotIfNecessary(canvas);
         drawRunningAppIndicatorIfNecessary(canvas);
     }

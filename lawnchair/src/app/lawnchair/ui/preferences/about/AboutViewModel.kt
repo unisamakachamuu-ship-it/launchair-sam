@@ -24,10 +24,7 @@ class AboutViewModel(
     private val prefs: PreferenceManager = PreferenceManager.getInstance(application)
     private val prefs2: PreferenceManager2 = PreferenceManager2.getInstance(application)
 
-    private val nightlyBuildsRepository = NightlyBuildsRepository(
-        applicationContext = application,
-        api = api,
-    )
+    private val nightlyBuildsRepository = NightlyBuildsRepository.getInstance(application)
 
     val uiState: StateFlow<AboutUiState>
         field = MutableStateFlow(AboutUiState())
@@ -59,11 +56,13 @@ class AboutViewModel(
             uiState.update { it.copy(coreTeam = updatedCoreTeam) }
         }
 
-        // Check if the build variant is Nightly
-        // AND check if user has enabled auto updater (available to Nightly variant)
-        // OR check if user has overridden it in debug flags (available to All variant)
-        if (BuildConfig.APPLICATION_ID.contains("nightly") && prefs2.autoUpdaterNightly.firstCached()) {
-            nightlyBuildsRepository.checkForUpdate()
+        val isSamBuild = BuildConfig.APPLICATION_ID.contains("sam")
+        val shouldCheckNightly = BuildConfig.APPLICATION_ID.contains("nightly") && prefs2.autoUpdaterNightly.firstCached()
+        val shouldCheckSam = isSamBuild && prefs2.autoUpdateSam.firstCached()
+        if (shouldCheckNightly || shouldCheckSam) {
+            nightlyBuildsRepository.checkForUpdateIfStale(
+                autoDownloadIfAvailable = isSamBuild && prefs2.autoDownloadSamUpdate.firstCached(),
+            )
             viewModelScope.launch {
                 nightlyBuildsRepository.updateState.collect { state ->
                     uiState.update { it.copy(updateState = state) }

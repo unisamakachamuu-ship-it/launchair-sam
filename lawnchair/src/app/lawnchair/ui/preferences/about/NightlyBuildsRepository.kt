@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.create
 
 class NightlyBuildsRepository(
     val applicationContext: Context,
@@ -34,56 +35,36 @@ class NightlyBuildsRepository(
     private var currentBuildNumber: Int = 0
     private var latestBuildNumber: Int = 0
     private var currentCommitHash: String = BuildConfig.COMMIT_HASH
+    private var lastAutoCheckTimeMs: Long = 0L
 
-    fun checkForUpdate() {
+    val isSamBuild: Boolean
+        get() = BuildConfig.APPLICATION_ID.contains("sam")
+
+    fun checkForUpdateIfStale(autoDownloadIfAvailable: Boolean = false) {
+        val state = updateState.value
+        if (state is UpdateState.Checking ||
+            state is UpdateState.Downloading ||
+            state is UpdateState.Downloaded
+        ) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastAutoCheckTimeMs < AUTO_CHECK_COOLDOWN_MS) {
+            return
+        }
+        lastAutoCheckTimeMs = now
+        checkForUpdate(autoDownloadIfAvailable = autoDownloadIfAvailable)
+    }
+
+    fun checkForUpdate(autoDownloadIfAvailable: Boolean = false) {
+        if (updateState.value is UpdateState.Downloading) return
         coroutineScope.launch(Dispatchers.Default) {
             updateState.update { UpdateState.Checking }
             try {
-                val releases = api.getReleases()
-                val nightly = releases.firstOrNull { it.tagName == "nightly" }
-                val asset = nightly?.assets?.firstOrNull()
-
-                val majorVersion = applicationContext.getApkVersionComparison().first[0]
-                val expectedBranch = "$majorVersion-dev"
-
-                if (nightly != null && nightly.targetCommitish != expectedBranch) {
-                    Log.d(TAG, "Skipping update from branch ${nightly.targetCommitish}, expected $expectedBranch")
-                    updateState.update { UpdateState.Disabled(UpdateDisabledReason.MAJOR_IS_NEWER) }
-                    return@launch
-                }
-
-                // As of now the version string looks like this (CI builds only):
-                // <major>.<branch>.(#<CI build number>)
-                // This is done inside build.gradle in the source root. Reflect
-                // changes from there if needed.
-                currentBuildNumber = BuildConfig.VERSION_DISPLAY_NAME
-                    .substringAfterLast("#")
-                    .removeSuffix(")")
-                    .toIntOrNull() ?: 0
-                latestBuildNumber =
-                    asset?.name?.substringAfter("_")?.substringBefore("-")?.toIntOrNull() ?: 0
-
-                if (asset != null && latestBuildNumber > currentBuildNumber) {
-                    val commitList = getCommitsSinceCurrentVersion()
-
-                    updateState.update {
-                        UpdateState.Available(
-                            asset.name,
-                            asset.browserDownloadUrl,
-                            changelogState = if (commitList != null) {
-                                ChangelogState(
-                                    commits = commitList,
-                                    currentBuildNumber = currentBuildNumber,
-                                    latestBuildNumber = latestBuildNumber,
-                                )
-                            } else {
-                                null
-                            },
-                            expectedSha256 = asset.sha256Hash,
-                        )
-                    }
+                if (isSamBuild) {
+                    checkSamUpdate(autoDownloadIfAvailable)
                 } else {
-                    updateState.update { UpdateState.UpToDate }
+                    checkNightlyUpdate()
                 }
             } catch (e: Exception) {
                 when (e) {
@@ -100,7 +81,113 @@ class NightlyBuildsRepository(
         }
     }
 
-    fun downloadUpdate() {
+    private suspend fun checkSamUpdate(autoDownloadIfAvailable: Boolean) {
+        val releases = api.getRepositoryReleases(SAM_REPO_OWNER, SAM_REPO_NAME)
+        val release = releases.firstOrNull { it.tagName == SAM_RELEASE_TAG }
+            ?: releases.firstOrNull()
+
+        val preferredAssetName = if (BuildConfig.DEBUG) {
+            "launchair-sam-debug.apk"
+        } else {
+            "launchair-sam-release.apk"
+        }
+        val asset = release?.assets?.firstOrNull { it.name.equals(preferredAssetName, ignoreCase = true) }
+            ?: release?.assets?.firstOrNull {
+                val lower = it.name.lowercase()
+                lower.endsWith(".apk") && (if (BuildConfig.DEBUG) lower.contains("debug") else lower.contains("release"))
+            }
+            ?: release?.assets?.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+
+        currentBuildNumber = parseBuildNumber(BuildConfig.VERSION_DISPLAY_NAME)
+        latestBuildNumber = parseBuildNumber(release?.name)
+            .takeIf { it > 0 }
+            ?: parseBodyBuildNumber(release?.body)
+        val latestCommit = parseBodyCommit(release?.body)
+
+        val isNewerByBuild = latestBuildNumber > 0 && latestBuildNumber > currentBuildNumber
+        val isNewerByCommit = !latestCommit.isNullOrBlank() &&
+            currentCommitHash.isNotBlank() &&
+            !latestCommit.startsWith(currentCommitHash, ignoreCase = true) &&
+            !currentCommitHash.startsWith(latestCommit, ignoreCase = true)
+
+        if (asset != null && (isNewerByBuild || isNewerByCommit)) {
+            val commitList = getCommitsSinceCurrentVersion(
+                owner = SAM_REPO_OWNER,
+                repo = SAM_REPO_NAME,
+                branch = SAM_BRANCH,
+            )
+
+            updateState.update {
+                UpdateState.Available(
+                    name = asset.name,
+                    url = asset.browserDownloadUrl,
+                    changelogState = if (commitList != null) {
+                        ChangelogState(
+                            commits = commitList,
+                            currentBuildNumber = currentBuildNumber,
+                            latestBuildNumber = latestBuildNumber,
+                        )
+                    } else {
+                        null
+                    },
+                    expectedSha256 = asset.sha256Hash,
+                )
+            }
+            if (autoDownloadIfAvailable) {
+                downloadUpdate(autoInstallWhenReady = false)
+            }
+        } else {
+            updateState.update { UpdateState.UpToDate }
+        }
+    }
+
+    private suspend fun checkNightlyUpdate() {
+        val releases = api.getReleases()
+        val nightly = releases.firstOrNull { it.tagName == "nightly" }
+        val asset = nightly?.assets?.firstOrNull()
+
+        val majorVersion = applicationContext.getApkVersionComparison().first[0]
+        val expectedBranch = "$majorVersion-dev"
+
+        if (nightly != null && nightly.targetCommitish != expectedBranch) {
+            Log.d(TAG, "Skipping update from branch ${nightly.targetCommitish}, expected $expectedBranch")
+            updateState.update { UpdateState.Disabled(UpdateDisabledReason.MAJOR_IS_NEWER) }
+            return
+        }
+
+        currentBuildNumber = parseBuildNumber(BuildConfig.VERSION_DISPLAY_NAME)
+        latestBuildNumber =
+            asset?.name?.substringAfter("_")?.substringBefore("-")?.toIntOrNull() ?: 0
+
+        if (asset != null && latestBuildNumber > currentBuildNumber) {
+            val commitList = getCommitsSinceCurrentVersion(
+                owner = "LawnchairLauncher",
+                repo = "lawnchair",
+                branch = expectedBranch,
+            )
+
+            updateState.update {
+                UpdateState.Available(
+                    asset.name,
+                    asset.browserDownloadUrl,
+                    changelogState = if (commitList != null) {
+                        ChangelogState(
+                            commits = commitList,
+                            currentBuildNumber = currentBuildNumber,
+                            latestBuildNumber = latestBuildNumber,
+                        )
+                    } else {
+                        null
+                    },
+                    expectedSha256 = asset.sha256Hash,
+                )
+            }
+        } else {
+            updateState.update { UpdateState.UpToDate }
+        }
+    }
+
+    fun downloadUpdate(autoInstallWhenReady: Boolean = false) {
         val currentState = updateState.value
         if (currentState !is UpdateState.Available) return
 
@@ -112,6 +199,9 @@ class NightlyBuildsRepository(
                 }
                 if (file != null) {
                     updateState.update { UpdateState.Downloaded(file) }
+                    if (autoInstallWhenReady && applicationContext.hasInstallPermission()) {
+                        installUpdate(file)
+                    }
                 } else {
                     Log.e(TAG, "Downloaded file is null")
                     updateState.update { UpdateState.Failed }
@@ -129,7 +219,6 @@ class NightlyBuildsRepository(
             return
         }
         if (!applicationContext.hasInstallPermission()) {
-            // todo expose proper permission UI instead of requesting immediately on click
             applicationContext.requestInstallPermission()
             return
         }
@@ -149,22 +238,18 @@ class NightlyBuildsRepository(
         updateState.update { UpdateState.Downloaded(file) }
     }
 
-    private suspend fun getCommitsSinceCurrentVersion(): List<GitHubCommit>? {
+    private suspend fun getCommitsSinceCurrentVersion(
+        owner: String,
+        repo: String,
+        branch: String,
+    ): List<GitHubCommit>? {
         return try {
-            val majorVersion = applicationContext.getApkVersionComparison().first[0]
-            val branch = "$majorVersion-dev"
-
-            // Get the latest commits (last 100)
-            val commits = api.getRepositoryCommits("LawnchairLauncher", "lawnchair", branch)
-
-            // Find the index of current commit
+            val commits = api.getRepositoryCommits(owner, repo, branch)
             val currentIndex = commits.indexOfFirst { it.sha.startsWith(currentCommitHash) }
 
             if (currentIndex > 0) {
-                // Return all commits newer than current version
                 commits.take(currentIndex)
             } else {
-                // If current commit not found, show last N commits
                 commits.take(MAX_FALLBACK_COMMITS)
             }
         } catch (e: Exception) {
@@ -218,8 +303,47 @@ class NightlyBuildsRepository(
         }
     }
 
+    private fun parseBuildNumber(text: String?): Int {
+        if (text.isNullOrBlank()) return 0
+        val match = BUILD_NUMBER_REGEX.find(text) ?: return 0
+        return match.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    private fun parseBodyBuildNumber(body: String?): Int {
+        if (body.isNullOrBlank()) return 0
+        val match = BODY_BUILD_NUMBER_REGEX.find(body) ?: return 0
+        return match.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    private fun parseBodyCommit(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+        return BODY_COMMIT_REGEX.find(body)?.groupValues?.getOrNull(1)
+    }
+
     companion object {
         private const val TAG = "NightlyBuildsRepository"
+        const val SAM_REPO_OWNER = "unisamakachamuu-ship-it"
+        const val SAM_REPO_NAME = "launchair-sam"
+        const val SAM_BRANCH = "main"
+        const val SAM_RELEASE_TAG = "latest"
+        const val SAM_RELEASES_URL = "https://github.com/$SAM_REPO_OWNER/$SAM_REPO_NAME/releases"
+        private const val AUTO_CHECK_COOLDOWN_MS = 5 * 60 * 1000L
+
+        private val BUILD_NUMBER_REGEX = Regex("#(\\d+)")
+        private val BODY_BUILD_NUMBER_REGEX = Regex("build_number=(\\d+)")
+        private val BODY_COMMIT_REGEX = Regex("commit=([0-9a-fA-F]{7,40})")
+
+        @Volatile
+        private var instance: NightlyBuildsRepository? = null
+
+        fun getInstance(context: Context): NightlyBuildsRepository {
+            return instance ?: synchronized(this) {
+                instance ?: NightlyBuildsRepository(
+                    applicationContext = context.applicationContext,
+                    api = gitHubApiRetrofit.create(),
+                ).also { instance = it }
+            }
+        }
     }
 }
 

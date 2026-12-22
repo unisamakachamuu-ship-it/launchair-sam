@@ -150,8 +150,13 @@ fun About(
                         .combinedClickable(
                             onClick = {},
                             onLongClick = {
+                                val repoPath = if (BuildConfig.APPLICATION_ID.contains("sam")) {
+                                    "${NightlyBuildsRepository.SAM_REPO_OWNER}/${NightlyBuildsRepository.SAM_REPO_NAME}"
+                                } else {
+                                    "LawnchairLauncher/lawnchair"
+                                }
                                 val commitUrl =
-                                    "https://github.com/LawnchairLauncher/lawnchair/commit/${BuildConfig.COMMIT_HASH}"
+                                    "https://github.com/$repoPath/commit/${BuildConfig.COMMIT_HASH}"
                                 context.startActivity(Intent(Intent.ACTION_VIEW, commitUrl.toUri()))
                             },
                         ),

@@ -178,7 +178,12 @@ private fun CommitItem(
 }
 
 private fun openCommitInBrowser(context: Context, commitSha: String) {
-    val commitUrl = "https://github.com/LawnchairLauncher/lawnchair/commit/$commitSha"
+    val repoPath = if (com.android.launcher3.BuildConfig.APPLICATION_ID.contains("sam")) {
+        "${NightlyBuildsRepository.SAM_REPO_OWNER}/${NightlyBuildsRepository.SAM_REPO_NAME}"
+    } else {
+        "LawnchairLauncher/lawnchair"
+    }
+    val commitUrl = "https://github.com/$repoPath/commit/$commitSha"
     val intent = Intent(Intent.ACTION_VIEW, commitUrl.toUri())
     context.startActivity(intent)
 }

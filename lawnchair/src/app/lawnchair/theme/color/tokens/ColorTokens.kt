@@ -205,8 +205,8 @@ object ColorTokens {
     @JvmField val shade_panel_bg_color = Surface.setAlpha(0.32f)
 
     @JvmField val FrostedAllAppsPanelColor = DayNightColorToken(
-        Accent1_100.setLStar(95.0),
-        Neutral1_900.setLStar(14.0),
+        Neutral2_100.setLStar(91.0),
+        Neutral2_900.setLStar(13.0),
     )
 
     @JvmField val HomeIconBorderColor = DayNightColorToken(

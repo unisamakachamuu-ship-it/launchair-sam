@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lawnchair.LawnchairApp
 import app.lawnchair.LawnchairLauncher
 import app.lawnchair.preferences.getAdapter
@@ -61,6 +64,8 @@ import app.lawnchair.preferences.preferenceManager
 import app.lawnchair.preferences2.firstCached
 import app.lawnchair.preferences2.preferenceManager2
 import app.lawnchair.ui.OverflowMenuGrouped
+import app.lawnchair.ui.preferences.about.NightlyBuildsRepository
+import app.lawnchair.ui.preferences.about.UpdateState
 import app.lawnchair.ui.preferences.components.AnnouncementPreference
 import app.lawnchair.ui.preferences.components.controls.PreferenceCategory
 import app.lawnchair.ui.preferences.components.controls.WarningPreference
@@ -85,6 +90,7 @@ import app.lawnchair.ui.preferences.navigation.PreferenceRootRoute
 import app.lawnchair.ui.preferences.navigation.Quickstep
 import app.lawnchair.ui.preferences.navigation.Search
 import app.lawnchair.ui.preferences.navigation.Smartspace
+import app.lawnchair.ui.preferences.navigation.Updates
 import app.lawnchair.ui.util.addIf
 import app.lawnchair.util.isDefaultLauncher
 import app.lawnchair.util.restartLauncher
@@ -103,6 +109,28 @@ fun PreferencesDashboard(
     SyncLiveInformation()
     val prefs = preferenceManager()
     val prefs2 = preferenceManager2()
+    val updateRepository = remember(context) { NightlyBuildsRepository.getInstance(context) }
+    val updateState by updateRepository.updateState.collectAsStateWithLifecycle()
+    val autoUpdateSam = prefs2.autoUpdateSam.getAdapter().state.value
+    val autoDownloadSam = prefs2.autoDownloadSamUpdate.getAdapter().state.value
+
+    LaunchedEffect(autoUpdateSam, autoDownloadSam) {
+        if (BuildConfig.APPLICATION_ID.contains("sam") && autoUpdateSam) {
+            updateRepository.checkForUpdateIfStale(autoDownloadIfAvailable = autoDownloadSam)
+        }
+    }
+
+    val updatesDescription = when (val state = updateState) {
+        UpdateState.Checking -> stringResource(R.string.updates_checking)
+        is UpdateState.Available -> stringResource(R.string.updates_available_banner)
+        is UpdateState.Downloading -> stringResource(
+            R.string.updates_downloading_percent,
+            (state.progress * 100).toInt(),
+        )
+        is UpdateState.Downloaded -> stringResource(R.string.updates_ready_to_install_banner)
+        is UpdateState.Failed -> stringResource(R.string.update_check_failed)
+        else -> stringResource(R.string.updates_description)
+    }
 
     val aboutDescrption = if (prefs.hideVersionInfo.get()) {
         prefs.pseudonymVersion.get()
@@ -126,6 +154,21 @@ fun PreferencesDashboard(
 
         if (!context.isDefaultLauncher()) {
             PreferencesSetDefaultLauncherWarning()
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        if (updateState is UpdateState.Available || updateState is UpdateState.Downloaded) {
+            PreferencesUpdateBanner(
+                updateState = updateState,
+                onClick = {
+                    val current = updateState
+                    if (current is UpdateState.Downloaded) {
+                        updateRepository.installUpdate(current.file)
+                    } else {
+                        onNavigate(Updates)
+                    }
+                },
+            )
             Spacer(modifier = Modifier.height(8.dp))
         }
 
@@ -218,6 +261,14 @@ fun PreferencesDashboard(
                 iconResource = R.drawable.backup_restore,
                 onNavigate = { onNavigate(BackupAndRestore) },
                 isSelected = currentRoute is BackupAndRestore,
+            )
+
+            PreferenceCategory(
+                label = stringResource(R.string.updates_label),
+                description = updatesDescription,
+                iconResource = R.drawable.ic_download,
+                onNavigate = { onNavigate(Updates) },
+                isSelected = currentRoute is Updates,
             )
 
             PreferenceCategory(
@@ -369,6 +420,41 @@ fun PreferencesSetDefaultLauncherWarning(
                 Icon(
                     imageVector = Icons.Rounded.TipsAndUpdates,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+fun PreferencesUpdateBanner(
+    updateState: UpdateState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (updateState is UpdateState.Downloaded) {
+        stringResource(id = R.string.updates_ready_to_install_banner)
+    } else {
+        stringResource(id = R.string.updates_available_banner)
+    }
+    Surface(
+        modifier = modifier.padding(horizontal = 16.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        PreferenceTemplate(
+            onClick = onClick,
+            title = {
+                Text(
+                    text = label,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            },
+            startWidget = {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_download),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     contentDescription = null,
                 )
             },

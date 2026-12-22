@@ -163,6 +163,13 @@ public class PredictedAppIcon extends DoubleShadowBubbleTextView {
     }
 
     @Override
+    protected void drawHomeIconBorderIfNecessary(Canvas canvas) {
+        if (mIsPinned) {
+            super.drawHomeIconBorderIfNecessary(canvas);
+        }
+    }
+
+    @Override
     public void onDraw(Canvas canvas) {
         int count = canvas.save();
         boolean isSlotMachineAnimRunning = mSlotMachineIcon != null;

@@ -23,6 +23,12 @@ interface GitHubService {
     @GET("repos/LawnchairLauncher/lawnchair/releases")
     suspend fun getReleases(): List<GitHubRelease>
 
+    @GET("repos/{owner}/{repo}/releases")
+    suspend fun getRepositoryReleases(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+    ): List<GitHubRelease>
+
     @GET("repos/{owner}/{repo}/events")
     suspend fun getRepositoryEvents(
         @Path("owner") owner: String,
@@ -61,6 +67,10 @@ data class GitHubRelease(
     val tagName: String,
     @SerialName("target_commitish")
     val targetCommitish: String,
+    val name: String? = null,
+    val body: String? = null,
+    @SerialName("published_at")
+    val publishedAt: String? = null,
     val assets: List<GitHubAsset>,
 ) {
     /**

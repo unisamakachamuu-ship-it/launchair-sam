@@ -43,11 +43,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
           RELEASE_APK=$(ls build/outputs/apk/lawnWithQuickstepSam/release/*.apk | head -n 1)
           DEBUG_APK=$(ls build/outputs/apk/lawnWithQuickstepSam/debug/*.apk | head -n 1)
           cp "$RELEASE_APK" ./launchair-sam-release.apk
           cp "$DEBUG_APK" ./launchair-sam-debug.apk
           gh release delete "latest" -y --cleanup-tag || true
           gh release create "latest" ./launchair-sam-release.apk ./launchair-sam-debug.apk \
-            --title "launchair-sam (Latest Build)" \
-            --notes "Custom Lawnchair 16 side-by-side build (`app.lawnchair.sam`) with Smartspace Messages & Calls summary, App Drawer frosted glass blur, and Pixel-style home screen icon round border."
+            --title "launchair-sam #${{ github.run_number }} (${SHORT_SHA})" \
+            --notes "Custom Lawnchair 16 side-by-side build (app.lawnchair.sam).
+
+          build_number=${{ github.run_number }}
+          commit=${{ github.sha }}"
