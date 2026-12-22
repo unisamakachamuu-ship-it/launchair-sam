@@ -1191,6 +1191,52 @@ class PreferenceManager2 @Inject constructor(
         defaultValue = emptySet(),
     )
 
+    // Interactive Smartspace (Beta) preferences
+    val smartspaceInteractiveBeta = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_beta"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveMedia = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_media"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveNotifications = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_notifications"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveInlineReply = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_inline_reply"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveNavigation = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_navigation"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveDownloads = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_downloads"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveWeather = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_weather"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveCallsAndTimers = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_calls_timers"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveSystem = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_system"),
+        defaultValue = true,
+    )
+
     fun isDynamicIslandEnabledCached(): Boolean =
         dynamicIslandEnabled.firstCached(this)
 

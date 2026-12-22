@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.lawnchair.dynamicisland.DynamicIslandController
+import app.lawnchair.dynamicisland.DynamicIslandPermissions
 import app.lawnchair.preferences.PreferenceAdapter
 import app.lawnchair.preferences.getAdapter
 import app.lawnchair.preferences2.preferenceManager2
@@ -122,12 +124,82 @@ private fun LawnchairSmartspaceSettings(
     smartspaceProvider: SmartspaceProvider,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val preferenceManager2 = preferenceManager2()
     val notificationsEnabledAdapter = preferenceManager2.smartspaceNotifications.getAdapter()
+    val interactiveBetaAdapter = preferenceManager2.smartspaceInteractiveBeta.getAdapter()
+    val permStatus = remember { DynamicIslandPermissions.checkStatus(context) }
 
     Column(
         modifier = modifier,
     ) {
+        PreferenceGroup(
+            heading = stringResource(id = R.string.smartspace_interactive_beta_label),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            SwitchPreference(
+                adapter = interactiveBetaAdapter,
+                label = stringResource(id = R.string.smartspace_interactive_beta_label),
+                description = stringResource(id = R.string.smartspace_interactive_beta_description),
+            )
+            ExpandAndShrink(visible = interactiveBetaAdapter.state.value) {
+                Column {
+                    if (!permStatus.notificationListenerGranted) {
+                        ClickablePreference(
+                            label = "Grant notification access",
+                            subtitle = "Required for live messages, inline reply, maps & downloads",
+                            onClick = { DynamicIslandPermissions.openNotificationListenerSettings(context) },
+                        )
+                    }
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveMedia.getAdapter(),
+                        label = "Media playback & controls (Beta)",
+                        description = "Album art tint, progress bar & Play/Pause/Skip directly in Smartspace",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveNotifications.getAdapter(),
+                        label = "Live notifications (Beta)",
+                        description = "Show incoming messages & alerts with quick actions",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveInlineReply.getAdapter(),
+                        label = "Inline reply without opening apps (Beta)",
+                        description = "Reply directly from Smartspace when supported by the app",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveNavigation.getAdapter(),
+                        label = "Maps & turn-by-turn navigation (Beta)",
+                        description = "Next maneuver direction, distance & ETA",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveDownloads.getAdapter(),
+                        label = "Downloads & progress (Beta)",
+                        description = "Live progress bar & percentage from browsers and stores",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveWeather.getAdapter(),
+                        label = "Weather & forecast sheet (Beta)",
+                        description = "Compact temperature pill that expands to forecast details",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveCallsAndTimers.getAdapter(),
+                        label = "Calls & active timers (Beta)",
+                        description = "Live call timer and ticking countdowns",
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveSystem.getAdapter(),
+                        label = "System events (Beta)",
+                        description = "Charging, low battery, Bluetooth & ringer feedback",
+                    )
+                    ClickablePreference(
+                        label = "Test interactive card",
+                        subtitle = "Preview a live sample card right above in Smartspace",
+                        onClick = { DynamicIslandController.getInstance(context).triggerDemoPill() },
+                    )
+                }
+            }
+        }
+
         PreferenceGroup(
             heading = stringResource(id = R.string.what_to_show),
             modifier = Modifier.padding(top = 8.dp),

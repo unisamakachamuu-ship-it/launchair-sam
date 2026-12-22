@@ -46,6 +46,9 @@ class DynamicIslandController @Inject constructor(
     private val _uiState = MutableStateFlow(DynamicIslandUiState())
     val uiState: StateFlow<DynamicIslandUiState> = _uiState.asStateFlow()
 
+    private val _smartspaceState = MutableStateFlow(SmartspaceInteractiveState())
+    val smartspaceState: StateFlow<SmartspaceInteractiveState> = _smartspaceState.asStateFlow()
+
     private val _resolvedPalette = MutableStateFlow(
         DynamicIslandPalette(
             containerColor = Color.BLACK,
@@ -60,6 +63,7 @@ class DynamicIslandController @Inject constructor(
 
     private val isExpanded = MutableStateFlow(false)
     private val selectedIndex = MutableStateFlow(0)
+    private val smartspaceSelectedIndex = MutableStateFlow(0)
     private val cutoutMetrics = MutableStateFlow<CutoutMetricsDp?>(null)
     private val mediaArtColors = MutableStateFlow<Pair<Int, Int>?>(null)
     private val demoItem = MutableStateFlow<DynamicIslandItem?>(null)
@@ -159,6 +163,38 @@ class DynamicIslandController @Inject constructor(
         )
     }
 
+    private val smartspaceModuleConfigFlow = combine<Any?, SmartspaceModuleConfig>(
+        prefs2.smartspaceInteractiveMedia.get(),
+        prefs2.smartspaceInteractiveNotifications.get(),
+        prefs2.smartspaceInteractiveNavigation.get(),
+        prefs2.smartspaceInteractiveDownloads.get(),
+        prefs2.smartspaceInteractiveWeather.get(),
+        prefs2.smartspaceInteractiveCallsAndTimers.get(),
+        prefs2.smartspaceInteractiveSystem.get(),
+        prefs2.smartspaceInteractiveInlineReply.get(),
+        prefs2.dynamicIslandModuleOrder.get(),
+        prefs2.dynamicIslandAppFilterMode.get(),
+        prefs2.dynamicIslandFilteredApps.get(),
+    ) { args ->
+        val callsAndTimers = args[5] as Boolean
+        SmartspaceModuleConfig(
+            moduleFilter = ModuleFilterConfig(
+                media = args[0] as Boolean,
+                notifications = args[1] as Boolean,
+                navigation = args[2] as Boolean,
+                downloads = args[3] as Boolean,
+                weather = args[4] as Boolean,
+                calls = callsAndTimers,
+                timers = callsAndTimers,
+                system = args[6] as Boolean,
+                order = @Suppress("UNCHECKED_CAST") (args[8] as List<DynamicIslandModuleType>),
+                filterMode = args[9] as DynamicIslandAppFilterMode,
+                filteredApps = @Suppress("UNCHECKED_CAST") (args[10] as Set<String>),
+            ),
+            inlineReplyEnabled = args[7] as Boolean,
+        )
+    }
+
     private val liveItemsFlow = combine<Any?, LiveItemsSnapshot>(
         mediaCollector.mediaItem,
         notificationCollector.notifications,
@@ -184,15 +220,64 @@ class DynamicIslandController @Inject constructor(
 
     init {
         scope.launch {
-            prefs2.dynamicIslandEnabled.get().collect { enabled ->
-                if (enabled) {
+            combine(
+                prefs2.dynamicIslandEnabled.get(),
+                prefs2.enableSmartspace.get(),
+                prefs2.smartspaceInteractiveBeta.get(),
+            ) { islandEnabled, smartspaceEnabled, interactiveBeta ->
+                islandEnabled to (smartspaceEnabled && interactiveBeta)
+            }.collect { (islandEnabled, smartspaceInteractiveEnabled) ->
+                if (islandEnabled || smartspaceInteractiveEnabled) {
                     startCollectors()
-                    DynamicIslandService.syncServiceState(context, shouldRun = true)
                 } else {
                     stopCollectors()
+                }
+                if (islandEnabled) {
+                    DynamicIslandService.syncServiceState(context, shouldRun = true)
+                } else {
                     isExpanded.value = false
                     DynamicIslandService.syncServiceState(context, shouldRun = false)
                 }
+            }
+        }
+
+        scope.launch {
+            combine<Any?, SmartspaceInteractiveState>(
+                prefs2.smartspaceInteractiveBeta.get(),
+                prefs2.enableSmartspace.get(),
+                smartspaceSelectedIndex,
+                smartspaceModuleConfigFlow,
+                liveItemsFlow,
+                mediaArtColors,
+            ) { args ->
+                val interactiveBeta = args[0] as Boolean
+                val smartspaceEnabled = args[1] as Boolean
+                val selIdx = args[2] as Int
+                val smCfg = args[3] as SmartspaceModuleConfig
+                val snapshot = args[4] as LiveItemsSnapshot
+                @Suppress("UNCHECKED_CAST")
+                val artPalette = args[5] as Pair<Int, Int>?
+
+                val isEnabled = interactiveBeta && smartspaceEnabled
+                if (!isEnabled) {
+                    SmartspaceInteractiveState(isEnabled = false)
+                } else {
+                    val queue = buildPriorityQueue(snapshot, smCfg.moduleFilter)
+                    val clampedIndex = if (queue.isEmpty()) 0 else selIdx.coerceIn(0, queue.lastIndex)
+                    val mediaActive = primary is DynamicIslandItem.MediaItem ||
+                        queue.any { it is DynamicIslandItem.MediaItem && it.isPlaying }
+                    SmartspaceInteractiveState(
+                        isEnabled = true,
+                        activeQueue = queue,
+                        selectedIndex = clampedIndex,
+                        weatherItem = if (smCfg.moduleFilter.weather) snapshot.weather else null,
+                        mediaSurfaceTint = if (mediaActive) artPalette?.first else null,
+                        mediaVibrantAccent = if (mediaActive) artPalette?.second else null,
+                        inlineReplyEnabled = smCfg.inlineReplyEnabled,
+                    )
+                }
+            }.collect { state ->
+                _smartspaceState.value = state
             }
         }
 
@@ -506,6 +591,29 @@ class DynamicIslandController @Inject constructor(
         resetAutoCollapseTimer()
     }
 
+    fun cycleSmartspaceItem(direction: Int, anchorView: View? = null) {
+        val state = _smartspaceState.value
+        val queue = state.activeQueue
+        if (queue.size <= 1) return
+        triggerHaptic(anchorView, isExpand = false)
+        smartspaceSelectedIndex.value = (state.selectedIndex + if (direction >= 0) 1 else -1).mod(queue.size)
+    }
+
+    fun sendNotificationReply(
+        item: DynamicIslandItem.NotificationItem,
+        replyText: String,
+    ): Boolean {
+        val sent = notificationCollector.sendInlineReply(item, replyText)
+        if (sent) {
+            triggerHaptic(null, isExpand = false)
+        }
+        return sent
+    }
+
+    fun dismissSmartspaceNotification(item: DynamicIslandItem.NotificationItem) {
+        notificationCollector.dismissNotification(item)
+    }
+
     private fun triggerHaptic(view: View?, isExpand: Boolean) {
         if (!_uiState.value.hapticsEnabled) return
         val msdl = MSDLPlayerWrapper.INSTANCE.get(context)
@@ -613,6 +721,11 @@ class DynamicIslandController @Inject constructor(
         val call: DynamicIslandItem.CallItem?,
         val timer: DynamicIslandItem.TimerItem?,
         val system: DynamicIslandItem.SystemEventItem?,
+    )
+
+    private data class SmartspaceModuleConfig(
+        val moduleFilter: ModuleFilterConfig,
+        val inlineReplyEnabled: Boolean,
     )
 
     companion object {

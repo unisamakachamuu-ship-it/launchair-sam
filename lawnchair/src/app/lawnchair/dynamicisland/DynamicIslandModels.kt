@@ -1,6 +1,7 @@
 package app.lawnchair.dynamicisland
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.session.MediaController
@@ -177,7 +178,21 @@ data class NotificationActionItem(
     val title: CharSequence,
     val actionIntent: PendingIntent?,
     val hasRemoteInput: Boolean = false,
+    val remoteInputs: List<RemoteInput> = emptyList(),
 )
+
+data class SmartspaceInteractiveState(
+    val isEnabled: Boolean = false,
+    val activeQueue: List<DynamicIslandItem> = emptyList(),
+    val selectedIndex: Int = 0,
+    val weatherItem: DynamicIslandItem.WeatherItem? = null,
+    val mediaSurfaceTint: Int? = null,
+    val mediaVibrantAccent: Int? = null,
+    val inlineReplyEnabled: Boolean = true,
+) {
+    val currentItem: DynamicIslandItem?
+        get() = activeQueue.getOrNull(selectedIndex.coerceIn(0, (activeQueue.size - 1).coerceAtLeast(0)))
+}
 
 sealed interface DynamicIslandItem {
     val id: String

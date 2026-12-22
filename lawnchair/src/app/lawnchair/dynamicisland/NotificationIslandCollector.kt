@@ -1,7 +1,9 @@
 package app.lawnchair.dynamicisland
 
 import android.app.Notification
+import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
@@ -51,6 +53,28 @@ class NotificationIslandCollector(
             }
         }
         _notifications.value = emptyList()
+    }
+
+    fun sendInlineReply(item: DynamicIslandItem.NotificationItem, replyText: String): Boolean {
+        val trimmed = replyText.trim()
+        if (trimmed.isEmpty()) return false
+        val replyAction = item.actions.firstOrNull { it.hasRemoteInput && it.actionIntent != null }
+            ?: return false
+        val pendingIntent = replyAction.actionIntent ?: return false
+        val remoteInputs = replyAction.remoteInputs.toTypedArray()
+        if (remoteInputs.isEmpty()) return false
+
+        return runCatching {
+            val fillInIntent = Intent()
+            val results = Bundle()
+            remoteInputs.forEach { input ->
+                results.putCharSequence(input.resultKey, trimmed)
+            }
+            RemoteInput.addResultsToIntent(remoteInputs, fillInIntent, results)
+            pendingIntent.send(context, 0, fillInIntent)
+            dismissNotification(item, cancelInSystemShade = false)
+            true
+        }.getOrDefault(false)
     }
 
     private fun processNotifications(sbns: List<StatusBarNotification>) {
@@ -105,13 +129,15 @@ class NotificationIslandCollector(
         val message = extractMessagePreview(extras) ?: return null
         val largeBitmap = (notification.getLargeIcon()?.loadDrawable(context) as? BitmapDrawable)?.bitmap
         val actions = notification.actions.orEmpty()
-            .take(2)
+            .take(3)
             .mapNotNull { action ->
                 val title = action.title ?: return@mapNotNull null
+                val remoteInputList = action.remoteInputs?.toList().orEmpty()
                 NotificationActionItem(
                     title = title,
                     actionIntent = action.actionIntent,
-                    hasRemoteInput = !action.remoteInputs.isNullOrEmpty(),
+                    hasRemoteInput = remoteInputList.isNotEmpty(),
+                    remoteInputs = remoteInputList,
                 )
             }
 
