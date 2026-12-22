@@ -23,6 +23,28 @@ jobs:
           distribution: 'zulu'
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: Restore persistent debug keystore fallback
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: launchair-sam-debug-keystore-v1
+      - name: Configure release signing keystore
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "storePassword=$KEYSTORE_PASSWORD" > keystore.properties
+            echo "keyAlias=$KEY_ALIAS" >> keystore.properties
+            echo "keyPassword=$KEY_PASSWORD" >> keystore.properties
+            echo "storeFile=${{ github.workspace }}/key.jks" >> keystore.properties
+            echo "$KEYSTORE" | tr -d '\r\n' | base64 --decode > "${{ github.workspace }}/key.jks"
+            echo "Configured permanent release signing from GitHub Secrets."
+          else
+            echo "KEYSTORE secret not set; falling back to cached debug.keystore."
+          fi
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
       - name: Build launchair-sam APKs
