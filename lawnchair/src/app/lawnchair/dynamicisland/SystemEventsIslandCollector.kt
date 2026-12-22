@@ -197,7 +197,7 @@ class SystemEventsIslandCollector(
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         } else {
             @Suppress("DEPRECATION")
-            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
         } ?: return
 
         val canReadName = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||

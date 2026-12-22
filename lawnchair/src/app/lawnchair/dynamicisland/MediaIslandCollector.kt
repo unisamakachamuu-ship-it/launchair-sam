@@ -95,7 +95,7 @@ class MediaIslandCollector(
                 )
             } else {
                 @Suppress("DEPRECATION")
-                sbn.notification.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION) as? MediaSession.Token
+                sbn.notification.extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
             }
             token?.let { MediaController(context, it) }
         }

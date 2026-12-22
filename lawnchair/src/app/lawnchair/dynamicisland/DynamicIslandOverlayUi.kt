@@ -69,16 +69,16 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RoundaboutLeft
+import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TurnLeft
 import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
-import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -1698,8 +1698,8 @@ private fun navigationIconFor(kind: NavigationDirectionKind): ImageVector = when
     NavigationDirectionKind.RIGHT -> Icons.Rounded.TurnRight
     NavigationDirectionKind.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft
     NavigationDirectionKind.SLIGHT_RIGHT -> Icons.Rounded.TurnSlightRight
-    NavigationDirectionKind.UTURN -> Icons.Rounded.UTurnLeft
-    NavigationDirectionKind.ROUNDABOUT -> Icons.Rounded.RoundaboutLeft
+    NavigationDirectionKind.UTURN -> Icons.Rounded.RotateLeft
+    NavigationDirectionKind.ROUNDABOUT -> Icons.Rounded.Sync
     NavigationDirectionKind.DESTINATION -> Icons.Rounded.Flag
 }
 
