@@ -82,7 +82,7 @@ class DynamicIslandController @Inject constructor(
         )
     }
 
-    private val motionAndBehaviorFlow = combine(
+    private val motionAndBehaviorFlow = combine<Any?, MotionBehaviorConfig>(
         prefs2.dynamicIslandMotionPreset.get(),
         prefs2.dynamicIslandSpringBounciness.get(),
         prefs2.dynamicIslandSpringSpeed.get(),
@@ -100,7 +100,7 @@ class DynamicIslandController @Inject constructor(
         )
     }
 
-    private val dimensionsConfigFlow = combine(
+    private val dimensionsConfigFlow = combine<Any?, DimensionsConfig>(
         prefs2.dynamicIslandPositionPreset.get(),
         prefs2.dynamicIslandAutoDetectCutout.get(),
         prefs2.dynamicIslandOffsetX.get(),
@@ -128,7 +128,7 @@ class DynamicIslandController @Inject constructor(
         )
     }
 
-    private val moduleTogglesFlow = combine(
+    private val moduleTogglesFlow = combine<Any?, ModuleFilterConfig>(
         prefs2.dynamicIslandModuleMedia.get(),
         prefs2.dynamicIslandModuleNotifications.get(),
         prefs2.dynamicIslandModuleNavigation.get(),
@@ -156,7 +156,7 @@ class DynamicIslandController @Inject constructor(
         )
     }
 
-    private val liveItemsFlow = combine(
+    private val liveItemsFlow = combine<Any?, LiveItemsSnapshot>(
         mediaCollector.mediaItem,
         notificationCollector.notifications,
         navigationCollector.navigationItem,
@@ -211,7 +211,7 @@ class DynamicIslandController @Inject constructor(
 
         // Compose final UI state + palette
         scope.launch {
-            combine(
+            combine<Any?, DynamicIslandUiState>(
                 prefs2.dynamicIslandEnabled.get(),
                 isExpanded,
                 selectedIndex,
