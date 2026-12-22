@@ -39,6 +39,7 @@ import app.lawnchair.dynamicisland.DynamicIslandMotionPreset
 import app.lawnchair.dynamicisland.DynamicIslandPositionPreset
 import app.lawnchair.dynamicisland.DynamicIslandStyle
 import app.lawnchair.dynamicisland.DynamicIslandSwipeAction
+import app.lawnchair.dynamicisland.SmartspaceThemeStyle
 import app.lawnchair.font.FontCache
 import app.lawnchair.gestures.config.GestureHandlerConfig
 import app.lawnchair.gestures.handlers.SleepMode
@@ -1234,6 +1235,18 @@ class PreferenceManager2 @Inject constructor(
 
     val smartspaceInteractiveSystem = preference(
         key = booleanPreferencesKey(name = "smartspace_interactive_system"),
+        defaultValue = true,
+    )
+
+    val smartspaceInteractiveTheme = preference(
+        key = stringPreferencesKey(name = "smartspace_interactive_theme"),
+        defaultValue = SmartspaceThemeStyle.CARD,
+        parse = SmartspaceThemeStyle::fromString,
+        save = { it.storageKey },
+    )
+
+    val smartspaceInteractiveExpandGesture = preference(
+        key = booleanPreferencesKey(name = "smartspace_interactive_expand_gesture"),
         defaultValue = true,
     )
 

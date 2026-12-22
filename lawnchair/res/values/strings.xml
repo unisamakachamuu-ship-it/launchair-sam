@@ -1180,4 +1180,9 @@
     <string name="smartspace_interactive_beta_label">Interactive Smartspace (Beta)</string>
     <string name="smartspace_interactive_beta_description">Rich live Smartspace cards for media controls, inline message replies, maps, downloads, weather &amp; timers</string>
     <string name="smartspace_interactive_beta_idle_subtitle">Media, replies, maps, downloads &amp; weather appear here</string>
+    <string name="smartspace_interactive_theme_label">Smartspace appearance</string>
+    <string name="smartspace_interactive_theme_card">Card (Tonal container)</string>
+    <string name="smartspace_interactive_theme_minimal">Minimal (Elements &amp; text only, no background)</string>
+    <string name="smartspace_interactive_expand_gesture_label">Expandable gestures &amp; animations</string>
+    <string name="smartspace_interactive_expand_gesture_description">Swipe down or tap expand to reveal full controls; swipe left/right between slides</string>
 </resources>

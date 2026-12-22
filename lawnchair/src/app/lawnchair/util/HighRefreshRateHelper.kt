@@ -3,6 +3,7 @@ package app.lawnchair.util
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import android.view.Display
 import android.view.View
@@ -35,6 +36,20 @@ object HighRefreshRateHelper {
 
     @JvmStatic
     fun apply120HzLayoutParams(params: WindowManager.LayoutParams, context: Context): Boolean {
+        val isPowerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+        if (isPowerSave) {
+            var changed = false
+            if (params.preferredDisplayModeId != 0) {
+                params.preferredDisplayModeId = 0
+                changed = true
+            }
+            if (params.preferredRefreshRate != 0f) {
+                params.preferredRefreshRate = 0f
+                changed = true
+            }
+            return changed
+        }
+
         val display = resolveDisplay(context) ?: return false
         val currentMode = display.mode
         val supportedModes = display.supportedModes
@@ -67,16 +82,22 @@ object HighRefreshRateHelper {
     @JvmStatic
     fun apply120HzView(view: View?) {
         if (view == null) return
+        val isPowerSave = view.context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             runCatching {
-                val categoryHigh = View::class.java
-                    .getField("REQUESTED_FRAME_RATE_CATEGORY_HIGH")
+                val fieldName = if (isPowerSave) {
+                    "REQUESTED_FRAME_RATE_CATEGORY_DEFAULT"
+                } else {
+                    "REQUESTED_FRAME_RATE_CATEGORY_HIGH"
+                }
+                val categoryValue = View::class.java
+                    .getField(fieldName)
                     .getFloat(null)
                 View::class.java
                     .getMethod("setRequestedFrameRate", Float::class.javaPrimitiveType)
-                    .invoke(view, categoryHigh)
+                    .invoke(view, categoryValue)
             }.onFailure {
-                Log.w(TAG, "Unable to set high frame rate category on view", it)
+                Log.w(TAG, "Unable to set frame rate category on view", it)
             }
         }
     }

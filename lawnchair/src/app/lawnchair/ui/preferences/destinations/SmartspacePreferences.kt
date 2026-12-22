@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lawnchair.dynamicisland.DynamicIslandController
 import app.lawnchair.dynamicisland.DynamicIslandPermissions
+import app.lawnchair.dynamicisland.SmartspaceThemeStyle
 import app.lawnchair.preferences.PreferenceAdapter
 import app.lawnchair.preferences.getAdapter
 import app.lawnchair.preferences2.preferenceManager2
@@ -151,6 +152,28 @@ private fun LawnchairSmartspaceSettings(
                             onClick = { DynamicIslandPermissions.openNotificationListenerSettings(context) },
                         )
                     }
+                    val themeEntries = remember {
+                        listOf(
+                            ListPreferenceEntry(
+                                value = SmartspaceThemeStyle.CARD,
+                                label = { stringResource(id = R.string.smartspace_interactive_theme_card) },
+                            ),
+                            ListPreferenceEntry(
+                                value = SmartspaceThemeStyle.MINIMAL,
+                                label = { stringResource(id = R.string.smartspace_interactive_theme_minimal) },
+                            ),
+                        )
+                    }
+                    ListPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveTheme.getAdapter(),
+                        entries = themeEntries,
+                        label = stringResource(id = R.string.smartspace_interactive_theme_label),
+                    )
+                    SwitchPreference(
+                        adapter = preferenceManager2.smartspaceInteractiveExpandGesture.getAdapter(),
+                        label = stringResource(id = R.string.smartspace_interactive_expand_gesture_label),
+                        description = stringResource(id = R.string.smartspace_interactive_expand_gesture_description),
+                    )
                     SwitchPreference(
                         adapter = preferenceManager2.smartspaceInteractiveMedia.getAdapter(),
                         label = "Media playback & controls (Beta)",

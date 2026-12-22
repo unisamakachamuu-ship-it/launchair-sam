@@ -979,9 +979,9 @@ private fun MediaExpandedContent(
     LaunchedEffect(item.id, item.positionMs, item.isPlaying) {
         livePositionMs = item.positionMs
         while (item.isPlaying && item.durationMs > 0L) {
-            delay(500L)
+            delay(1_000L)
             if (!isScrubbing) {
-                livePositionMs = (livePositionMs + 500L).coerceAtMost(item.durationMs)
+                livePositionMs = (livePositionMs + 1_000L).coerceAtMost(item.durationMs)
             }
         }
     }
@@ -1831,7 +1831,7 @@ private fun LiveTimerText(
                 "%d:%02d".format(mins, secs)
             }
             if (isPaused) break
-            delay(500L)
+            delay(1_000L)
         }
     }
 

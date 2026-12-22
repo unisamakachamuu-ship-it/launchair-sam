@@ -1,10 +1,14 @@
 package app.lawnchair.dynamicisland
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
+import android.os.PowerManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.core.content.ContextCompat
 import app.lawnchair.LawnchairAccessibilityService
 import app.lawnchair.preferences2.PreferenceManager2
 import app.lawnchair.util.firstCached
@@ -61,12 +65,26 @@ class DynamicIslandController @Inject constructor(
     )
     val resolvedPalette: StateFlow<DynamicIslandPalette> = _resolvedPalette.asStateFlow()
 
+    private val powerManager = context.getSystemService(PowerManager::class.java)
+    private val _isScreenInteractive = MutableStateFlow(powerManager?.isInteractive != false)
+    val isScreenInteractive: StateFlow<Boolean> = _isScreenInteractive.asStateFlow()
+
     private val isExpanded = MutableStateFlow(false)
     private val selectedIndex = MutableStateFlow(0)
-    private val smartspaceSelectedIndex = MutableStateFlow(0)
+    private val smartspaceSelectedSlide = MutableStateFlow(0)
     private val cutoutMetrics = MutableStateFlow<CutoutMetricsDp?>(null)
     private val mediaArtColors = MutableStateFlow<Pair<Int, Int>?>(null)
     private val demoItem = MutableStateFlow<DynamicIslandItem?>(null)
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> updateScreenInteractive(false)
+                Intent.ACTION_SCREEN_ON -> updateScreenInteractive(true)
+            }
+        }
+    }
+    private var screenReceiverRegistered = false
 
     private var lastArtKey: String? = null
     private var autoCollapseJob: Job? = null
@@ -219,6 +237,20 @@ class DynamicIslandController @Inject constructor(
     }
 
     init {
+        runCatching {
+            val screenFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                screenReceiver,
+                screenFilter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            screenReceiverRegistered = true
+        }
+
         scope.launch {
             combine(
                 prefs2.dynamicIslandEnabled.get(),
@@ -245,33 +277,46 @@ class DynamicIslandController @Inject constructor(
             combine<Any?, SmartspaceInteractiveState>(
                 prefs2.smartspaceInteractiveBeta.get(),
                 prefs2.enableSmartspace.get(),
-                smartspaceSelectedIndex,
+                prefs2.smartspaceInteractiveTheme.get(),
+                prefs2.smartspaceInteractiveExpandGesture.get(),
+                _isScreenInteractive,
+                smartspaceSelectedSlide,
                 smartspaceModuleConfigFlow,
                 liveItemsFlow,
+                systemEventsCollector.deviceStatus,
                 mediaArtColors,
             ) { args ->
                 val interactiveBeta = args[0] as Boolean
                 val smartspaceEnabled = args[1] as Boolean
-                val selIdx = args[2] as Int
-                val smCfg = args[3] as SmartspaceModuleConfig
-                val snapshot = args[4] as LiveItemsSnapshot
+                val themeStyle = args[2] as SmartspaceThemeStyle
+                val expandGesture = args[3] as Boolean
+                val interactive = args[4] as Boolean
+                val selSlide = args[5] as Int
+                val smCfg = args[6] as SmartspaceModuleConfig
+                val snapshot = args[7] as LiveItemsSnapshot
+                val deviceStatus = args[8] as DeviceStatusSnapshot
                 @Suppress("UNCHECKED_CAST")
-                val artPalette = args[5] as Pair<Int, Int>?
+                val artPalette = args[9] as Pair<Int, Int>?
 
                 val isEnabled = interactiveBeta && smartspaceEnabled
                 if (!isEnabled) {
                     SmartspaceInteractiveState(isEnabled = false)
                 } else {
                     val queue = buildPriorityQueue(snapshot, smCfg.moduleFilter)
-                    val clampedIndex = if (queue.isEmpty()) 0 else selIdx.coerceIn(0, queue.lastIndex)
-                    val primary = queue.getOrNull(clampedIndex)
-                    val mediaActive = primary is DynamicIslandItem.MediaItem ||
-                        queue.any { it is DynamicIslandItem.MediaItem && it.isPlaying }
+                    val totalSlides = 1 + queue.size
+                    val clampedSlide = selSlide.coerceIn(0, totalSlides - 1)
+                    val currentItem = if (clampedSlide == 0) null else queue.getOrNull(clampedSlide - 1)
+                    val mediaActive = currentItem is DynamicIslandItem.MediaItem ||
+                        (clampedSlide == 0 && queue.any { it is DynamicIslandItem.MediaItem && it.isPlaying })
                     SmartspaceInteractiveState(
                         isEnabled = true,
+                        themeStyle = themeStyle,
+                        expandGestureEnabled = expandGesture,
+                        isScreenInteractive = interactive,
                         activeQueue = queue,
-                        selectedIndex = clampedIndex,
+                        selectedSlideIndex = clampedSlide,
                         weatherItem = if (smCfg.moduleFilter.weather) snapshot.weather else null,
+                        deviceStatus = deviceStatus,
                         mediaSurfaceTint = if (mediaActive) artPalette?.first else null,
                         mediaVibrantAccent = if (mediaActive) artPalette?.second else null,
                         inlineReplyEnabled = smCfg.inlineReplyEnabled,
@@ -594,10 +639,32 @@ class DynamicIslandController @Inject constructor(
 
     fun cycleSmartspaceItem(direction: Int, anchorView: View? = null) {
         val state = _smartspaceState.value
-        val queue = state.activeQueue
-        if (queue.size <= 1) return
+        val total = state.totalSlides
+        if (total <= 1) return
         triggerHaptic(anchorView, isExpand = false)
-        smartspaceSelectedIndex.value = (state.selectedIndex + if (direction >= 0) 1 else -1).mod(queue.size)
+        smartspaceSelectedSlide.value = (state.clampedSlideIndex + if (direction >= 0) 1 else -1).mod(total)
+    }
+
+    fun selectSmartspaceSlide(index: Int, anchorView: View? = null) {
+        val total = _smartspaceState.value.totalSlides
+        if (total <= 0) return
+        val clamped = index.coerceIn(0, total - 1)
+        if (smartspaceSelectedSlide.value != clamped) {
+            triggerHaptic(anchorView, isExpand = false)
+            smartspaceSelectedSlide.value = clamped
+        }
+    }
+
+    private fun updateScreenInteractive(interactive: Boolean) {
+        if (_isScreenInteractive.value == interactive) return
+        _isScreenInteractive.value = interactive
+        mediaCollector.setScreenInteractive(interactive)
+        systemEventsCollector.setScreenInteractive(interactive)
+        if (interactive) {
+            weatherCollector.onScreenTurnedOn()
+        } else {
+            isExpanded.value = false
+        }
     }
 
     fun sendNotificationReply(
@@ -672,6 +739,10 @@ class DynamicIslandController @Inject constructor(
         runCatching { firstCached(prefs2) }.getOrDefault(fallback)
 
     override fun close() {
+        if (screenReceiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         stopCollectors()
         scope.cancel()
     }

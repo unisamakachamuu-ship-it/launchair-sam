@@ -50,7 +50,9 @@ class SmartspaceViewContainer @JvmOverloads constructor(
         val dp = InvariantDeviceProfile.INSTANCE.get(context).getDeviceProfile(context)
         val leftPadding = dp.widgetPadding.left
         val rightPadding = dp.widgetPadding.right
-        smartspaceView.setPadding(leftPadding, top, rightPadding, bottom)
+        clipChildren = false
+        clipToPadding = false
+        smartspaceView.setPadding(leftPadding, 0, rightPadding, 0)
         setOnLongClickListener {
             openOptions()
             true
@@ -59,7 +61,9 @@ class SmartspaceViewContainer @JvmOverloads constructor(
 
         interactiveComposeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setPadding(leftPadding, top, rightPadding, bottom)
+            setPadding(leftPadding, 0, rightPadding, 0)
+            clipChildren = false
+            clipToPadding = false
             visibility = View.GONE
             setContent {
                 LawnchairTheme {

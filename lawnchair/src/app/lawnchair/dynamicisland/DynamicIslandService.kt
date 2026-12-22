@@ -48,6 +48,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class DynamicIslandService :
@@ -285,8 +286,10 @@ class DynamicIslandService :
 
     private fun observeStateForWindowBounds() {
         serviceScope.launch {
-            controller.uiState.collect { state ->
-                updateOverlayLayoutIfNeeded(state)
+            combine(controller.uiState, controller.isScreenInteractive) { state, screenOn ->
+                if (screenOn) state else state.copy(isHiddenByFullscreenOrLandscape = true, isExpanded = false)
+            }.collect { effectiveState ->
+                updateOverlayLayoutIfNeeded(effectiveState)
             }
         }
     }

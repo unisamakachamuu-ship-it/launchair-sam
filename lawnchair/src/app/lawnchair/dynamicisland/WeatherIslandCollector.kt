@@ -8,6 +8,7 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.lawnchair.preferences2.PreferenceManager2
@@ -45,6 +46,7 @@ class WeatherIslandCollector(
         .build()
 
     private val prefsCache = context.getSharedPreferences("dynamic_island_weather", Context.MODE_PRIVATE)
+    private val powerManager = context.getSystemService(PowerManager::class.java)
     private var pollingJob: Job? = null
     private var lastFetchTimeMs: Long = 0L
     private var useFahrenheit: Boolean = false
@@ -61,9 +63,29 @@ class WeatherIslandCollector(
                     }
             }
             while (isActive) {
-                refreshWeather(force = false)
-                delay(WEATHER_REFRESH_INTERVAL_MS)
+                val interval = if (powerManager?.isPowerSaveMode == true) {
+                    WEATHER_POWER_SAVE_INTERVAL_MS
+                } else {
+                    WEATHER_REFRESH_INTERVAL_MS
+                }
+                if (powerManager?.isInteractive != false) {
+                    refreshWeather(force = false)
+                }
+                delay(interval)
             }
+        }
+    }
+
+    fun onScreenTurnedOn() {
+        if (pollingJob == null) return
+        val cooldown = if (powerManager?.isPowerSaveMode == true) {
+            WEATHER_POWER_SAVE_INTERVAL_MS
+        } else {
+            WEATHER_REFRESH_INTERVAL_MS
+        }
+        val elapsed = System.currentTimeMillis() - lastFetchTimeMs
+        if (elapsed >= cooldown || _weatherItem.value == null) {
+            refreshWeather(force = false)
         }
     }
 
@@ -73,6 +95,7 @@ class WeatherIslandCollector(
     }
 
     fun refreshWeather(force: Boolean = true) {
+        if (!force && powerManager?.isInteractive == false) return
         val now = System.currentTimeMillis()
         if (!force && (now - lastFetchTimeMs) < WEATHER_MIN_COOLDOWN_MS && _weatherItem.value != null) {
             return
@@ -99,10 +122,10 @@ class WeatherIslandCollector(
             val bestLocation: Location? = listOf(
                 LocationManager.NETWORK_PROVIDER,
                 LocationManager.PASSIVE_PROVIDER,
-                LocationManager.GPS_PROVIDER,
             ).mapNotNull { provider ->
                 runCatching { lm?.getLastKnownLocation(provider) }.getOrNull()
             }.maxByOrNull { it.time }
+                ?: runCatching { lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
 
             if (bestLocation != null) {
                 prefsCache.edit()
@@ -221,6 +244,7 @@ class WeatherIslandCollector(
         private const val KEY_LAT = "lat"
         private const val KEY_LON = "lon"
         private const val WEATHER_REFRESH_INTERVAL_MS = 30 * 60 * 1000L
+        private const val WEATHER_POWER_SAVE_INTERVAL_MS = 60 * 60 * 1000L
         private const val WEATHER_MIN_COOLDOWN_MS = 60 * 1000L
     }
 }

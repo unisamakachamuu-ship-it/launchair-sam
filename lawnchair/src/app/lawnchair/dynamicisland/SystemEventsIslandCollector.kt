@@ -11,11 +11,15 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import app.lawnchair.NotificationManager
 import app.lawnchair.getAppName
@@ -43,12 +47,35 @@ class SystemEventsIslandCollector(
     private val _systemEvent = MutableStateFlow<DynamicIslandItem.SystemEventItem?>(null)
     val systemEvent: StateFlow<DynamicIslandItem.SystemEventItem?> = _systemEvent.asStateFlow()
 
+    private val _deviceStatus = MutableStateFlow(DeviceStatusSnapshot())
+    val deviceStatus: StateFlow<DeviceStatusSnapshot> = _deviceStatus.asStateFlow()
+
     private val batteryManager = context.getSystemService(BatteryManager::class.java)
+    private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
+    private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
     private var transientExpireJob: Job? = null
+    private var notificationsJob: Job? = null
+    private var isStarted = false
+    private var isScreenInteractive = true
     private var receiverRegistered = false
+    private var networkCallbackRegistered = false
     private var lastChargingState: Boolean? = null
     private var lastRingerMode: Int? = null
     private var lowBatteryAlertedForCycle = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            refreshNetworkSignalOnly()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            updateSignalFromCapabilities(networkCapabilities)
+        }
+
+        override fun onLost(network: Network) {
+            refreshNetworkSignalOnly()
+        }
+    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -66,6 +93,47 @@ class SystemEventsIslandCollector(
     }
 
     fun start() {
+        if (isStarted) return
+        isStarted = true
+        if (isScreenInteractive) {
+            registerScreenObservers()
+            refreshDeviceStatusSnapshot()
+        }
+
+        notificationsJob?.cancel()
+        notificationsJob = scope.launch {
+            NotificationManager.INSTANCE.get(context).notifications.collect { sbns ->
+                _callItem.value = sbns.firstOrNull(::isCallNotification)?.let(::parseCall)
+                _timerItem.value = sbns.firstOrNull(::isTimerNotification)?.let(::parseTimer)
+            }
+        }
+    }
+
+    fun stop() {
+        if (!isStarted) return
+        isStarted = false
+        unregisterScreenObservers()
+        notificationsJob?.cancel()
+        notificationsJob = null
+        transientExpireJob?.cancel()
+        _callItem.value = null
+        _timerItem.value = null
+        _systemEvent.value = null
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        if (isScreenInteractive == interactive) return
+        isScreenInteractive = interactive
+        if (!isStarted) return
+        if (interactive) {
+            registerScreenObservers()
+            refreshDeviceStatusSnapshot()
+        } else {
+            unregisterScreenObservers()
+        }
+    }
+
+    private fun registerScreenObservers() {
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -83,27 +151,40 @@ class SystemEventsIslandCollector(
             )
             receiverRegistered = true
         }
-
-        scope.launch {
-            NotificationManager.INSTANCE.get(context).notifications.collect { sbns ->
-                _callItem.value = sbns.firstOrNull(::isCallNotification)?.let(::parseCall)
-                _timerItem.value = sbns.firstOrNull(::isTimerNotification)?.let(::parseTimer)
+        if (!networkCallbackRegistered) {
+            runCatching {
+                connectivityManager?.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
             }
         }
     }
 
-    fun stop() {
+    private fun unregisterScreenObservers() {
         if (receiverRegistered) {
             runCatching { context.unregisterReceiver(systemReceiver) }
             receiverRegistered = false
         }
-        transientExpireJob?.cancel()
-        _callItem.value = null
-        _timerItem.value = null
-        _systemEvent.value = null
+        if (networkCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
+    }
+
+    fun refreshDeviceStatusSnapshot() {
+        val sticky = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        if (sticky != null) {
+            updateBatterySnapshotFromIntent(sticky, allowTransientAlerts = false)
+        }
+        refreshNetworkSignalOnly()
     }
 
     private fun handleBatteryChanged(intent: Intent) {
+        updateBatterySnapshotFromIntent(intent, allowTransientAlerts = true)
+    }
+
+    private fun updateBatterySnapshotFromIntent(intent: Intent, allowTransientAlerts: Boolean) {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
@@ -111,6 +192,18 @@ class SystemEventsIslandCollector(
             100f * intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) /
                 intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
             ).roundToInt().coerceIn(0, 100)
+        val watts = if (isCharging) computeChargingWatts(intent) else 0f
+
+        _deviceStatus.value = _deviceStatus.value.copy(
+            batteryPercent = level,
+            isCharging = isCharging,
+            chargeWatts = watts,
+        )
+
+        if (!allowTransientAlerts) {
+            lastChargingState = isCharging
+            return
+        }
 
         if (lastChargingState == false && isCharging) {
             showChargingEvent(intent, level)
@@ -134,6 +227,95 @@ class SystemEventsIslandCollector(
                 ),
                 durationMs = 6_000L,
             )
+        }
+    }
+
+    private fun refreshNetworkSignalOnly() {
+        val caps = runCatching {
+            val active = connectivityManager?.activeNetwork ?: return@runCatching null
+            connectivityManager?.getNetworkCapabilities(active)
+        }.getOrNull()
+        updateSignalFromCapabilities(caps)
+    }
+
+    private fun updateSignalFromCapabilities(caps: NetworkCapabilities?) {
+        if (caps == null) {
+            _deviceStatus.value = _deviceStatus.value.copy(
+                isConnected = false,
+                isWifi = false,
+                signalBars = 0,
+                signalLabel = "Offline",
+            )
+            return
+        }
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
+                val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    caps.signalStrength
+                } else {
+                    Int.MIN_VALUE
+                }
+                val bars = when {
+                    rssi == Int.MIN_VALUE -> 3
+                    rssi >= -55 -> 4
+                    rssi >= -67 -> 3
+                    rssi >= -77 -> 2
+                    rssi >= -88 -> 1
+                    else -> 0
+                }
+                _deviceStatus.value = _deviceStatus.value.copy(
+                    isConnected = true,
+                    isWifi = true,
+                    signalBars = bars,
+                    signalLabel = "Wi-Fi",
+                )
+            }
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
+                val bars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching { telephonyManager?.signalStrength?.level?.coerceIn(0, 4) }.getOrNull() ?: 2
+                } else {
+                    2
+                }
+                val label = resolveCellularLabel()
+                _deviceStatus.value = _deviceStatus.value.copy(
+                    isConnected = true,
+                    isWifi = false,
+                    signalBars = bars,
+                    signalLabel = label,
+                )
+            }
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> {
+                _deviceStatus.value = _deviceStatus.value.copy(
+                    isConnected = true,
+                    isWifi = false,
+                    signalBars = 4,
+                    signalLabel = "Ethernet",
+                )
+            }
+            else -> {
+                _deviceStatus.value = _deviceStatus.value.copy(
+                    isConnected = false,
+                    isWifi = false,
+                    signalBars = 0,
+                    signalLabel = "Offline",
+                )
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveCellularLabel(): String {
+        val type = runCatching { telephonyManager?.dataNetworkType ?: TelephonyManager.NETWORK_TYPE_UNKNOWN }
+            .getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
+        return when (type) {
+            TelephonyManager.NETWORK_TYPE_NR -> "5G"
+            TelephonyManager.NETWORK_TYPE_LTE -> "4G"
+            TelephonyManager.NETWORK_TYPE_HSPAP,
+            TelephonyManager.NETWORK_TYPE_HSPA,
+            TelephonyManager.NETWORK_TYPE_UMTS -> "3G"
+            TelephonyManager.NETWORK_TYPE_EDGE,
+            TelephonyManager.NETWORK_TYPE_GPRS -> "2G"
+            else -> "Mobile"
         }
     }
 

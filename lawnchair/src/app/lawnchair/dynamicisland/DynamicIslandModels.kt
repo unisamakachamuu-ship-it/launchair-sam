@@ -181,17 +181,54 @@ data class NotificationActionItem(
     val remoteInputs: List<RemoteInput> = emptyList(),
 )
 
+enum class SmartspaceThemeStyle(val storageKey: String) {
+    CARD("card"),
+    MINIMAL("minimal"),
+    ;
+
+    companion object {
+        fun fromString(raw: String?): SmartspaceThemeStyle =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
+                ?: CARD
+    }
+}
+
+data class DeviceStatusSnapshot(
+    val batteryPercent: Int = 100,
+    val isCharging: Boolean = false,
+    val chargeWatts: Float = 0f,
+    val isConnected: Boolean = false,
+    val isWifi: Boolean = false,
+    val signalBars: Int = 0,
+    val signalLabel: String = "Offline",
+)
+
 data class SmartspaceInteractiveState(
     val isEnabled: Boolean = false,
+    val themeStyle: SmartspaceThemeStyle = SmartspaceThemeStyle.CARD,
+    val expandGestureEnabled: Boolean = true,
+    val isScreenInteractive: Boolean = true,
     val activeQueue: List<DynamicIslandItem> = emptyList(),
-    val selectedIndex: Int = 0,
+    val selectedSlideIndex: Int = 0,
     val weatherItem: DynamicIslandItem.WeatherItem? = null,
+    val deviceStatus: DeviceStatusSnapshot = DeviceStatusSnapshot(),
     val mediaSurfaceTint: Int? = null,
     val mediaVibrantAccent: Int? = null,
     val inlineReplyEnabled: Boolean = true,
 ) {
+    /** Total slides: Slide 0 is always Day/Time/Weather/Signal/Battery; Slides 1..N are active items. */
+    val totalSlides: Int
+        get() = 1 + activeQueue.size
+
+    val clampedSlideIndex: Int
+        get() = selectedSlideIndex.coerceIn(0, totalSlides - 1)
+
     val currentItem: DynamicIslandItem?
-        get() = activeQueue.getOrNull(selectedIndex.coerceIn(0, (activeQueue.size - 1).coerceAtLeast(0)))
+        get() = if (clampedSlideIndex == 0) {
+            null
+        } else {
+            activeQueue.getOrNull(clampedSlideIndex - 1)
+        }
 }
 
 sealed interface DynamicIslandItem {

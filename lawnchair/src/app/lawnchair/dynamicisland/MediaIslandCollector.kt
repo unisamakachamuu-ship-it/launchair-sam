@@ -23,6 +23,7 @@ import app.lawnchair.getAppName
 import com.android.launcher3.notification.NotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +41,11 @@ class MediaIslandCollector(
 
     private val registeredCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
     private var latestNotifications: List<StatusBarNotification> = emptyList()
+    private var notifCollectJob: Job? = null
     private var isStarted = false
+    private var isScreenInteractive = true
+    private var lastArtworkCacheKey: String? = null
+    private var lastArtworkCacheBitmap: Bitmap? = null
 
     private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         refreshFromControllers(controllers.orEmpty())
@@ -56,24 +61,44 @@ class MediaIslandCollector(
             Log.d(TAG, "MediaSessionManager listener waiting for NotificationListener permission")
         }
 
-        scope.launch {
+        notifCollectJob?.cancel()
+        notifCollectJob = scope.launch {
             NotificationManager.INSTANCE.get(context).notifications.collect { sbns ->
                 latestNotifications = sbns
-                refreshSessions()
+                if (isScreenInteractive) {
+                    refreshSessions()
+                }
             }
         }
 
-        refreshSessions()
+        if (isScreenInteractive) {
+            refreshSessions()
+        }
     }
 
     fun stop() {
         if (!isStarted) return
         isStarted = false
+        notifCollectJob?.cancel()
+        notifCollectJob = null
         runCatching {
             sessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener)
         }
         clearRegisteredCallbacks()
+        lastArtworkCacheKey = null
+        lastArtworkCacheBitmap = null
         _mediaItem.value = null
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        if (isScreenInteractive == interactive) return
+        isScreenInteractive = interactive
+        if (!isStarted) return
+        if (interactive) {
+            refreshSessions()
+        } else {
+            clearRegisteredCallbacks()
+        }
     }
 
     fun refreshSessions() {
@@ -134,6 +159,7 @@ class MediaIslandCollector(
     }
 
     private fun publishBestController(controllers: List<MediaController>) {
+        if (!isScreenInteractive) return
         if (controllers.isEmpty()) {
             _mediaItem.value = null
             return
@@ -214,12 +240,20 @@ class MediaIslandCollector(
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
         if (!uriStr.isNullOrBlank()) {
+            val cacheKey = "${sbn?.packageName.orEmpty()}:$uriStr"
+            if (cacheKey == lastArtworkCacheKey && lastArtworkCacheBitmap?.isRecycled == false) {
+                return lastArtworkCacheBitmap
+            }
             val uriBitmap = runCatching {
                 context.contentResolver.openInputStream(uriStr.toUri())?.use { stream ->
                     BitmapFactory.decodeStream(stream)
                 }
             }.getOrNull()
-            if (uriBitmap != null) return uriBitmap
+            if (uriBitmap != null) {
+                lastArtworkCacheKey = cacheKey
+                lastArtworkCacheBitmap = uriBitmap
+                return uriBitmap
+            }
         }
 
         val largeIcon = sbn?.notification?.getLargeIcon()
