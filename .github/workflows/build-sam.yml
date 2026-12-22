@@ -8,6 +8,9 @@ on:
       - '*-dev'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-sam-apk:
     runs-on: ubuntu-latest
@@ -23,7 +26,9 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
       - name: Build launchair-sam APKs
-        run: ./gradlew assembleLawnWithQuickstepSamRelease assembleLawnWithQuickstepSamDebug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleLawnWithQuickstepSamRelease assembleLawnWithQuickstepSamDebug
       - name: Upload launchair-sam Release APK
         uses: actions/upload-artifact@v4
         with:
@@ -34,3 +39,15 @@ jobs:
         with:
           name: launchair-sam-debug-apk
           path: build/outputs/apk/lawnWithQuickstepSam/debug/*.apk
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_APK=$(ls build/outputs/apk/lawnWithQuickstepSam/release/*.apk | head -n 1)
+          DEBUG_APK=$(ls build/outputs/apk/lawnWithQuickstepSam/debug/*.apk | head -n 1)
+          cp "$RELEASE_APK" ./launchair-sam-release.apk
+          cp "$DEBUG_APK" ./launchair-sam-debug.apk
+          gh release delete "latest" -y --cleanup-tag || true
+          gh release create "latest" ./launchair-sam-release.apk ./launchair-sam-debug.apk \
+            --title "launchair-sam (Latest Build)" \
+            --notes "Custom Lawnchair 16 side-by-side build (`app.lawnchair.sam`) with Smartspace Messages & Calls summary, App Drawer frosted glass blur, and Pixel-style home screen icon round border."
