@@ -15,6 +15,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -49,6 +50,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
@@ -105,6 +109,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -142,9 +147,16 @@ fun DynamicIslandOverlayRoot(
     onSecondaryTap: () -> Unit,
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
+    onClearAllNotifications: () -> Unit = {},
+    onCycleItem: (Int) -> Unit = {},
 ) {
     val primary = uiState.primaryItem
     val visible = uiState.isEnabled && !uiState.isHiddenByFullscreenOrLandscape && primary != null
+    var lastItem by remember { mutableStateOf<DynamicIslandItem?>(null) }
+    if (primary != null) {
+        lastItem = primary
+    }
+    val renderItem = if (visible) primary else lastItem
 
     val effectiveDamping = (
         uiState.motionPreset.dampingRatio *
@@ -180,164 +192,181 @@ fun DynamicIslandOverlayRoot(
         label = "di_on_muted_color",
     )
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = scaleIn(
-            initialScale = 0.72f,
-            animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
-        ) + fadeIn(animationSpec = tween(180)),
-        exit = scaleOut(
-            targetScale = 0.72f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-        ) + fadeOut(animationSpec = tween(150)),
-        modifier = modifier,
-    ) {
-        if (primary != null) {
-            val targetWidth = if (uiState.isExpanded) {
-                uiState.dimensions.expandedWidth.dp
-            } else {
-                uiState.dimensions.compactWidth.dp
-            }
-            val targetHeight = if (uiState.isExpanded) {
-                uiState.dimensions.expandedHeight.dp
-            } else {
-                uiState.dimensions.compactHeight.dp
-            }
-            val targetCorner = if (uiState.isExpanded) {
-                uiState.dimensions.cornerRadius.dp
-            } else {
-                (uiState.dimensions.compactHeight / 2f).dp
-            }
+    val cutoutW = (uiState.cutoutMetrics?.cutoutWidthDp?.takeIf { it > 0f } ?: 24f)
+    val cutoutH = (uiState.cutoutMetrics?.cutoutHeightDp?.takeIf { it > 0f } ?: 24f)
 
-            val animatedWidth by animateDpAsState(
-                targetValue = targetWidth,
-                animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
-                label = "di_width",
-            )
-            val animatedHeight by animateDpAsState(
-                targetValue = targetHeight,
-                animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
-                label = "di_height",
-            )
-            val animatedCorner by animateDpAsState(
-                targetValue = targetCorner,
-                animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
-                label = "di_corner",
-            )
+    val targetWidth = when {
+        !visible -> cutoutW.dp
+        uiState.isExpanded -> uiState.dimensions.expandedWidth.dp
+        else -> uiState.dimensions.compactWidth.dp
+    }
+    val targetHeight = when {
+        !visible -> cutoutH.dp
+        uiState.isExpanded -> uiState.dimensions.expandedHeight.dp
+        else -> uiState.dimensions.compactHeight.dp
+    }
+    val targetCorner = when {
+        !visible -> (cutoutH / 2f).dp
+        uiState.isExpanded -> uiState.dimensions.cornerRadius.dp
+        else -> (uiState.dimensions.compactHeight / 2f).dp
+    }
 
-            val shape = RoundedCornerShape(animatedCorner)
-            val isGlow = uiState.style == DynamicIslandStyle.OUTLINE_GLOW
-            val isGlass = uiState.style == DynamicIslandStyle.FROSTED_GLASS ||
-                uiState.colorMode == DynamicIslandColorMode.FROSTED_GLASS
-            val borderWidth = if (isGlow) 1.5.dp else 1.dp
+    val morphSpring = if (visible) {
+        spring<androidx.compose.ui.unit.Dp>(dampingRatio = effectiveDamping, stiffness = effectiveStiffness)
+    } else {
+        spring<androidx.compose.ui.unit.Dp>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+    }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = animatedWidth, height = animatedHeight)
-                        .shadow(
-                            elevation = if (uiState.isExpanded) 18.dp else 8.dp,
-                            shape = shape,
-                            ambientColor = accentColor.copy(alpha = 0.45f),
-                            spotColor = accentColor.copy(alpha = 0.5f),
-                        )
-                        .clip(shape)
-                        .background(containerColor)
-                        .then(
-                            if (isGlass) {
-                                Modifier.background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.14f),
-                                            Color.Transparent,
-                                            accentColor.copy(alpha = 0.08f),
-                                        ),
+    val animatedWidth by animateDpAsState(
+        targetValue = targetWidth,
+        animationSpec = morphSpring,
+        label = "di_width",
+    )
+    val animatedHeight by animateDpAsState(
+        targetValue = targetHeight,
+        animationSpec = morphSpring,
+        label = "di_height",
+    )
+    val animatedCorner by animateDpAsState(
+        targetValue = targetCorner,
+        animationSpec = morphSpring,
+        label = "di_corner",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (visible) 180 else 90),
+        label = "di_content_alpha",
+    )
+    val shellAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (visible) 120 else 140,
+            delayMillis = if (visible) 0 else 160,
+        ),
+        label = "di_shell_alpha",
+    )
+
+    if (renderItem != null && (visible || shellAlpha > 0.01f)) {
+        val shape = RoundedCornerShape(animatedCorner)
+        val isGlow = uiState.style == DynamicIslandStyle.OUTLINE_GLOW
+        val isGlass = uiState.style == DynamicIslandStyle.FROSTED_GLASS ||
+            uiState.colorMode == DynamicIslandColorMode.FROSTED_GLASS
+        val borderWidth = if (isGlow) 1.5.dp else 1.dp
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = modifier.alpha(shellAlpha),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = animatedWidth, height = animatedHeight)
+                    .shadow(
+                        elevation = if (uiState.isExpanded) 18.dp else if (visible) 8.dp else 0.dp,
+                        shape = shape,
+                        ambientColor = accentColor.copy(alpha = 0.45f),
+                        spotColor = accentColor.copy(alpha = 0.5f),
+                    )
+                    .clip(shape)
+                    .background(containerColor)
+                    .then(
+                        if (isGlass) {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.Transparent,
+                                        accentColor.copy(alpha = 0.08f),
                                     ),
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .border(width = borderWidth, color = borderColor, shape = shape)
-                        .pointerInput(primary.id, uiState.isExpanded) {
-                            coroutineScope {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    onUserInteraction()
-                                    val startPos = down.position
-                                    var totalDx = 0f
-                                    var totalDy = 0f
-                                    var lastPos = startPos
-                                    var exceededTapSlop = false
-                                    var longPressTriggered = false
-                                    val tapSlopPx = 10f * density
-                                    val swipeThresholdPx = 28f * density
+                                ),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .border(width = borderWidth, color = borderColor, shape = shape)
+                    .pointerInput(renderItem.id, uiState.isExpanded, visible) {
+                        if (!visible) return@pointerInput
+                        coroutineScope {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                onUserInteraction()
+                                val startPos = down.position
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                var lastPos = startPos
+                                var exceededTapSlop = false
+                                var longPressTriggered = false
+                                val tapSlopPx = 10f * density
+                                val swipeThresholdPx = 28f * density
 
-                                    val longPressJob = launch {
-                                        delay(380L)
-                                        if (!exceededTapSlop) {
-                                            longPressTriggered = true
-                                            onLongPress(primary)
-                                        }
+                                val longPressJob = launch {
+                                    delay(380L)
+                                    if (!exceededTapSlop) {
+                                        longPressTriggered = true
+                                        onLongPress(renderItem)
+                                    }
+                                }
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+
+                                    if (change.isConsumed) {
+                                        longPressJob.cancel()
+                                        break
                                     }
 
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                            ?: event.changes.firstOrNull()
-                                            ?: break
-
-                                        if (change.isConsumed) {
-                                            longPressJob.cancel()
-                                            break
-                                        }
-
-                                        if (!change.pressed) {
-                                            longPressJob.cancel()
-                                            if (!longPressTriggered) {
-                                                if (abs(totalDy) > abs(totalDx) && abs(totalDy) > swipeThresholdPx) {
-                                                    if (totalDy > 0 && !uiState.isExpanded) {
-                                                        onExpand()
-                                                    } else if (totalDy < 0 && uiState.isExpanded) {
-                                                        onCollapse()
-                                                    }
-                                                } else if (abs(totalDx) > swipeThresholdPx) {
-                                                    onHorizontalSwipe(if (totalDx > 0) 1 else -1)
-                                                } else if (!exceededTapSlop) {
-                                                    if (uiState.isExpanded) {
-                                                        onOpenApp(primary)
-                                                    } else {
-                                                        onSingleTap(primary)
-                                                    }
+                                    if (!change.pressed) {
+                                        longPressJob.cancel()
+                                        if (!longPressTriggered) {
+                                            if (abs(totalDy) > abs(totalDx) && abs(totalDy) > swipeThresholdPx) {
+                                                if (totalDy > 0 && !uiState.isExpanded) {
+                                                    onExpand()
+                                                } else if (totalDy < 0 && uiState.isExpanded) {
+                                                    onCollapse()
+                                                }
+                                            } else if (abs(totalDx) > swipeThresholdPx) {
+                                                onHorizontalSwipe(if (totalDx > 0) 1 else -1)
+                                            } else if (!exceededTapSlop) {
+                                                if (uiState.isExpanded) {
+                                                    onOpenApp(renderItem)
+                                                } else {
+                                                    onSingleTap(renderItem)
                                                 }
                                             }
-                                            break
                                         }
+                                        break
+                                    }
 
-                                        val delta = change.position - lastPos
-                                        lastPos = change.position
-                                        totalDx += delta.x
-                                        totalDy += delta.y
+                                    val delta = change.position - lastPos
+                                    lastPos = change.position
+                                    totalDx += delta.x
+                                    totalDy += delta.y
 
-                                        if (!exceededTapSlop &&
-                                            (abs(totalDx) > tapSlopPx || abs(totalDy) > tapSlopPx)
-                                        ) {
-                                            exceededTapSlop = true
-                                            longPressJob.cancel()
-                                        }
-                                        if (exceededTapSlop) {
-                                            change.consume()
-                                        }
+                                    if (!exceededTapSlop &&
+                                        (abs(totalDx) > tapSlopPx || abs(totalDy) > tapSlopPx)
+                                    ) {
+                                        exceededTapSlop = true
+                                        longPressJob.cancel()
+                                    }
+                                    if (exceededTapSlop) {
+                                        change.consume()
                                     }
                                 }
                             }
-                        },
+                        }
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(contentAlpha),
                 ) {
                     AnimatedContent(
-                        targetState = uiState.isExpanded to primary.id,
+                        targetState = uiState.isExpanded to renderItem.id,
                         transitionSpec = {
                             (
                                 fadeIn(animationSpec = tween(160)) +
@@ -355,7 +384,8 @@ fun DynamicIslandOverlayRoot(
                     ) { (expanded, _) ->
                         if (!expanded) {
                             CompactPillContent(
-                                item = primary,
+                                item = renderItem,
+                                notificationCount = uiState.activeQueue.count { it is DynamicIslandItem.NotificationItem },
                                 cutoutMetrics = uiState.cutoutMetrics,
                                 accentColor = accentColor,
                                 onColor = onContainerColor,
@@ -364,9 +394,10 @@ fun DynamicIslandOverlayRoot(
                             )
                         } else {
                             ExpandedCardContent(
-                                item = primary,
+                                item = renderItem,
                                 queueCount = uiState.activeQueue.size,
                                 selectedIndex = uiState.selectedIndex,
+                                notificationCount = uiState.activeQueue.count { it is DynamicIslandItem.NotificationItem },
                                 accentColor = accentColor,
                                 onColor = onContainerColor,
                                 mutedColor = onMutedColor,
@@ -389,11 +420,19 @@ fun DynamicIslandOverlayRoot(
                                 },
                                 onOpenApp = {
                                     onUserInteraction()
-                                    onOpenApp(primary)
+                                    onOpenApp(renderItem)
                                 },
                                 onDismiss = {
                                     onUserInteraction()
-                                    onDismiss(primary)
+                                    onDismiss(renderItem)
+                                },
+                                onClearAllNotifications = {
+                                    onUserInteraction()
+                                    onClearAllNotifications()
+                                },
+                                onCycleItem = { dir ->
+                                    onUserInteraction()
+                                    onCycleItem(dir)
                                 },
                                 onCollapse = onCollapse,
                                 onRefreshWeather = {
@@ -404,35 +443,35 @@ fun DynamicIslandOverlayRoot(
                         }
                     }
                 }
+            }
 
-                // Multi-bubble Split View when 2+ active modules are running in compact state
-                val secondary = uiState.secondaryItem
-                AnimatedVisibility(
-                    visible = !uiState.isExpanded && secondary != null,
-                    enter = scaleIn(
-                        initialScale = 0.4f,
-                        animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
-                    ) + fadeIn(tween(180)),
-                    exit = scaleOut(
-                        targetScale = 0.4f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    ) + fadeOut(tween(120)),
-                ) {
-                    if (secondary != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        SecondarySplitBubble(
-                            item = secondary,
-                            height = uiState.dimensions.compactHeight.dp,
-                            containerColor = containerColor,
-                            borderColor = borderColor,
-                            accentColor = accentColor,
-                            onColor = onContainerColor,
-                            onClick = {
-                                onUserInteraction()
-                                onSecondaryTap()
-                            },
-                        )
-                    }
+            // Multi-bubble Split View when 2+ active modules are running in compact state
+            val secondary = uiState.secondaryItem
+            AnimatedVisibility(
+                visible = visible && !uiState.isExpanded && secondary != null,
+                enter = scaleIn(
+                    initialScale = 0.25f,
+                    animationSpec = spring(dampingRatio = effectiveDamping, stiffness = effectiveStiffness),
+                ) + fadeIn(tween(180)),
+                exit = scaleOut(
+                    targetScale = 0.2f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                ) + fadeOut(tween(120)),
+            ) {
+                if (secondary != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SecondarySplitBubble(
+                        item = secondary,
+                        height = uiState.dimensions.compactHeight.dp,
+                        containerColor = containerColor,
+                        borderColor = borderColor,
+                        accentColor = accentColor,
+                        onColor = onContainerColor,
+                        onClick = {
+                            onUserInteraction()
+                            onSecondaryTap()
+                        },
+                    )
                 }
             }
         }
@@ -442,6 +481,7 @@ fun DynamicIslandOverlayRoot(
 @Composable
 private fun CompactPillContent(
     item: DynamicIslandItem,
+    notificationCount: Int,
     cutoutMetrics: CutoutMetricsDp?,
     accentColor: Color,
     onColor: Color,
@@ -479,6 +519,7 @@ private fun CompactPillContent(
         ) {
             CompactTrailingVisual(
                 item = item,
+                notificationCount = notificationCount,
                 accentColor = accentColor,
                 onColor = onColor,
                 mutedColor = mutedColor,
@@ -570,6 +611,7 @@ private fun CompactLeadingVisual(
 @Composable
 private fun CompactTrailingVisual(
     item: DynamicIslandItem,
+    notificationCount: Int,
     accentColor: Color,
     onColor: Color,
     mutedColor: Color,
@@ -579,12 +621,29 @@ private fun CompactTrailingVisual(
             AudioWaveformBars(isPlaying = item.isPlaying, color = accentColor)
         }
         is DynamicIslandItem.NotificationItem -> {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(accentColor),
-            )
+            if (notificationCount > 1) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.24f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$notificationCount",
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = accentColor,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                )
+            }
         }
         is DynamicIslandItem.NavigationItem -> {
             Text(
@@ -701,6 +760,7 @@ private fun ExpandedCardContent(
     item: DynamicIslandItem,
     queueCount: Int,
     selectedIndex: Int,
+    notificationCount: Int,
     accentColor: Color,
     onColor: Color,
     mutedColor: Color,
@@ -711,99 +771,191 @@ private fun ExpandedCardContent(
     onSeek: (DynamicIslandItem.MediaItem, Long) -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
+    onClearAllNotifications: () -> Unit,
+    onCycleItem: (Int) -> Unit,
     onCollapse: () -> Unit,
     onRefreshWeather: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = horizontalPadding.coerceAtLeast(12.dp), vertical = 12.dp),
+            .padding(horizontal = horizontalPadding.coerceAtLeast(12.dp), vertical = 10.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        when (item) {
-            is DynamicIslandItem.MediaItem -> MediaExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onPlayPause = { onPlayPause(item) },
-                onNext = { onNext(item) },
-                onPrevious = { onPrevious(item) },
-                onSeek = { pos -> onSeek(item, pos) },
-                onOpenApp = onOpenApp,
-            )
-            is DynamicIslandItem.NotificationItem -> NotificationExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onOpenApp = onOpenApp,
-                onDismiss = onDismiss,
-            )
-            is DynamicIslandItem.NavigationItem -> NavigationExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onOpenApp = onOpenApp,
-            )
-            is DynamicIslandItem.DownloadItem -> DownloadExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onOpenApp = onOpenApp,
-            )
-            is DynamicIslandItem.WeatherItem -> WeatherExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onRefresh = onRefreshWeather,
-            )
-            is DynamicIslandItem.CallItem -> CallExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onOpenApp = onOpenApp,
-            )
-            is DynamicIslandItem.TimerItem -> TimerExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onOpenApp = onOpenApp,
-            )
-            is DynamicIslandItem.SystemEventItem -> SystemEventExpandedContent(
-                item = item,
-                accentColor = accentColor,
-                onColor = onColor,
-                mutedColor = mutedColor,
-                onCollapse = onCollapse,
-            )
-        }
-
-        if (queueCount > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(queueCount.coerceAtMost(6)) { index ->
-                    val selected = index == selectedIndex
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .height(4.dp)
-                            .width(if (selected) 14.dp else 4.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) accentColor else mutedColor.copy(alpha = 0.35f)),
+        // Intuitive top bar: explicit Prev/Next switcher + Clear all + Collapse button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (queueCount > 1) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Surface(
+                        onClick = { onCycleItem(-1) },
+                        shape = CircleShape,
+                        color = onColor.copy(alpha = 0.1f),
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "Previous item",
+                                tint = onColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${selectedIndex + 1}/$queueCount",
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = mutedColor,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    Surface(
+                        onClick = { onCycleItem(1) },
+                        shape = CircleShape,
+                        color = onColor.copy(alpha = 0.1f),
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Next item",
+                                tint = onColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = moduleBadgeLabel(item),
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = accentColor,
+                    maxLines = 1,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (notificationCount > 1 && item is DynamicIslandItem.NotificationItem) {
+                    Surface(
+                        onClick = onClearAllNotifications,
+                        shape = CircleShape,
+                        color = accentColor.copy(alpha = 0.18f),
+                    ) {
+                        Text(
+                            text = "Clear all",
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onCollapse,
+                    shape = CircleShape,
+                    color = onColor.copy(alpha = 0.1f),
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Collapse",
+                            tint = onColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (item) {
+                is DynamicIslandItem.MediaItem -> MediaExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onPlayPause = { onPlayPause(item) },
+                    onNext = { onNext(item) },
+                    onPrevious = { onPrevious(item) },
+                    onSeek = { pos -> onSeek(item, pos) },
+                    onOpenApp = onOpenApp,
+                )
+                is DynamicIslandItem.NotificationItem -> NotificationExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onOpenApp = onOpenApp,
+                    onDismiss = onDismiss,
+                )
+                is DynamicIslandItem.NavigationItem -> NavigationExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onOpenApp = onOpenApp,
+                )
+                is DynamicIslandItem.DownloadItem -> DownloadExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onOpenApp = onOpenApp,
+                )
+                is DynamicIslandItem.WeatherItem -> WeatherExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onRefresh = onRefreshWeather,
+                )
+                is DynamicIslandItem.CallItem -> CallExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onOpenApp = onOpenApp,
+                )
+                is DynamicIslandItem.TimerItem -> TimerExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onOpenApp = onOpenApp,
+                )
+                is DynamicIslandItem.SystemEventItem -> SystemEventExpandedContent(
+                    item = item,
+                    accentColor = accentColor,
+                    onColor = onColor,
+                    mutedColor = mutedColor,
+                    onCollapse = onCollapse,
+                )
+            }
+        }
     }
+}
+
+private fun moduleBadgeLabel(item: DynamicIslandItem): String = when (item) {
+    is DynamicIslandItem.MediaItem -> "Now Playing"
+    is DynamicIslandItem.NotificationItem -> item.appName
+    is DynamicIslandItem.NavigationItem -> "Navigation"
+    is DynamicIslandItem.DownloadItem -> "Download"
+    is DynamicIslandItem.WeatherItem -> "Weather"
+    is DynamicIslandItem.CallItem -> "Call"
+    is DynamicIslandItem.TimerItem -> "Timer"
+    is DynamicIslandItem.SystemEventItem -> "System"
 }
 
 @Composable
@@ -841,8 +993,8 @@ private fun MediaExpandedContent(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(accentColor.copy(alpha = 0.18f))
                     .clickable(onClick = onOpenApp),
                 contentAlignment = Alignment.Center,
@@ -991,18 +1143,14 @@ private fun NotificationExpandedContent(
 ) {
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenApp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppOrBitmapAvatar(bitmap = item.largeIconBitmap, icon = item.appIcon, tint = accentColor, size = 44.dp)
-            Spacer(modifier = Modifier.width(12.dp))
+            AppOrBitmapAvatar(bitmap = item.largeIconBitmap, icon = item.appIcon, tint = accentColor, size = 38.dp)
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.appName,
-                    style = MaterialTheme.typography.labelSmallEmphasized,
-                    color = accentColor,
-                    maxLines = 1,
-                )
                 Text(
                     text = item.senderOrTitle,
                     style = MaterialTheme.typography.titleMediumEmphasized,
@@ -1010,13 +1158,11 @@ private fun NotificationExpandedContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss",
-                    tint = mutedColor,
-                    modifier = Modifier.size(18.dp),
+                Text(
+                    text = item.appName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1,
                 )
             }
         }
@@ -1024,34 +1170,37 @@ private fun NotificationExpandedContent(
         Text(
             text = item.messagePreview,
             style = MaterialTheme.typography.bodyMedium,
-            color = onColor.copy(alpha = 0.9f),
+            color = onColor.copy(alpha = 0.92f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenApp),
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            item.actions.take(2).forEach { action ->
+            item.actions.take(1).forEach { action ->
                 FilledTonalButton(
                     onClick = {
                         sendPendingIntentSafely(action.actionIntent) ?: onOpenApp()
                     },
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = accentColor.copy(alpha = 0.22f),
                         contentColor = onColor,
                     ),
-                    modifier = Modifier.height(34.dp),
+                    modifier = Modifier.height(32.dp),
                 ) {
                     if (action.hasRemoteInput) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Reply,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                     }
@@ -1064,14 +1213,35 @@ private fun NotificationExpandedContent(
             }
             Spacer(modifier = Modifier.weight(1f))
             FilledTonalButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = onColor.copy(alpha = 0.12f),
+                    contentColor = mutedColor,
+                ),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Dismiss",
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
+            }
+            FilledTonalButton(
                 onClick = onOpenApp,
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = accentColor,
                     contentColor = Color.Black,
                 ),
-                modifier = Modifier.height(34.dp),
+                modifier = Modifier.height(32.dp),
             ) {
                 Text(
                     text = "Open",

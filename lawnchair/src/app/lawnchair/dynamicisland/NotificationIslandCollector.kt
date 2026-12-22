@@ -42,33 +42,51 @@ class NotificationIslandCollector(
         }
     }
 
+    fun dismissAllNotifications(cancelInSystemShade: Boolean = true) {
+        val current = _notifications.value
+        current.forEach { item ->
+            dismissedKeys[item.sbnKey] = item.timestampMs
+            if (cancelInSystemShade) {
+                NotificationListener.getInstanceIfConnected()?.cancelNotificationSafely(item.sbnKey)
+            }
+        }
+        _notifications.value = emptyList()
+    }
+
     private fun processNotifications(sbns: List<StatusBarNotification>) {
         val activeKeys = sbns.mapTo(HashSet()) { it.key }
         dismissedKeys.keys.retainAll(activeKeys)
 
-        val mapped = sbns.mapNotNull { sbn -> toIslandNotification(sbn) }
+        val now = System.currentTimeMillis()
+        val mapped = sbns.mapNotNull { sbn -> toIslandNotification(sbn, now) }
             .sortedByDescending { it.timestampMs }
+            .distinctBy { "${it.packageName}:${it.senderOrTitle}" }
+            .take(MAX_ACTIVE_NOTIFICATIONS)
 
         _notifications.value = mapped
     }
 
-    private fun toIslandNotification(sbn: StatusBarNotification): DynamicIslandItem.NotificationItem? {
+    private fun toIslandNotification(sbn: StatusBarNotification, now: Long): DynamicIslandItem.NotificationItem? {
         val pkg = sbn.packageName
-        if (pkg == context.packageName) return null
+        if (pkg == context.packageName || pkg in IGNORED_SYSTEM_PACKAGES) return null
+
+        // Ignore stale notifications older than 30 minutes so old shade clutter doesn't crowd the island
+        if ((now - sbn.postTime) > MAX_NOTIFICATION_AGE_MS) return null
 
         val notification = sbn.notification ?: return null
         val extras = notification.extras ?: Bundle.EMPTY
         val flags = notification.flags
 
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        if ((flags and Notification.FLAG_NO_CLEAR) != 0) return null
         if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
         if (notification.category == Notification.CATEGORY_CALL) return null
         if (notification.category == Notification.CATEGORY_NAVIGATION) return null
+        if (notification.category == Notification.CATEGORY_SERVICE) return null
         if (NavigationIslandCollector.isNavigationNotification(sbn)) return null
         if (DownloadIslandCollector.isProgressDownloadNotification(sbn)) return null
         if (SystemEventsIslandCollector.isTimerNotification(sbn)) return null
 
-        // Skip silent low-priority background foreground services
         val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         if (isOngoing) return null
@@ -78,14 +96,16 @@ class NotificationIslandCollector(
             return null
         }
 
-        val sender = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
-            ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val sender = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
             ?: context.getAppName(pkg).toString()
 
         val message = extractMessagePreview(extras) ?: return null
         val largeBitmap = (notification.getLargeIcon()?.loadDrawable(context) as? BitmapDrawable)?.bitmap
         val actions = notification.actions.orEmpty()
-            .take(3)
+            .take(2)
             .mapNotNull { action ->
                 val title = action.title ?: return@mapNotNull null
                 NotificationActionItem(
@@ -107,7 +127,7 @@ class NotificationIslandCollector(
             appIcon = notification.smallIcon,
             largeIconBitmap = largeBitmap,
             actions = actions,
-            isTransientBoost = (System.currentTimeMillis() - sbn.postTime) < TRANSIENT_BOOST_WINDOW_MS,
+            isTransientBoost = (now - sbn.postTime) < TRANSIENT_BOOST_WINDOW_MS,
         )
     }
 
@@ -126,6 +146,16 @@ class NotificationIslandCollector(
     }
 
     companion object {
-        private const val TRANSIENT_BOOST_WINDOW_MS = 6_500L
+        private const val TRANSIENT_BOOST_WINDOW_MS = 10_000L
+        private const val MAX_NOTIFICATION_AGE_MS = 30 * 60 * 1_000L
+        private const val MAX_ACTIVE_NOTIFICATIONS = 4
+
+        private val IGNORED_SYSTEM_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.samsung.android.lool",
+            "com.samsung.android.app.smartcapture",
+        )
     }
 }

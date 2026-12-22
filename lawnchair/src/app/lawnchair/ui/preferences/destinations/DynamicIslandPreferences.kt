@@ -913,6 +913,11 @@ private fun DynamicIslandLivePreviewCard(
                                 }
                             },
                             onUserInteraction = {},
+                            onCycleItem = { dir ->
+                                if (previewItems.size > 1) {
+                                    previewIndex = (clampedIdx + dir).mod(previewItems.size)
+                                }
+                            },
                         )
                     }
 

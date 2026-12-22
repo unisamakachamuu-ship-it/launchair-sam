@@ -71,6 +71,7 @@ class DynamicIslandService :
     private var attachedWithAccessibility: Boolean = false
     private var lastAppliedLayoutKey: String? = null
     private var wasExpanded: Boolean = false
+    private var wasShowing: Boolean = false
     private var collapseResizeJob: Job? = null
 
     override fun onCreate() {
@@ -222,8 +223,10 @@ class DynamicIslandService :
                             onSeek = { media, pos -> controller.mediaCollector.seekTo(media, pos) },
                             onOpenApp = { controller.openItemApp(it) },
                             onDismiss = { controller.dismissItem(it) },
+                            onClearAllNotifications = { controller.clearAllNotifications() },
+                            onCycleItem = { dir -> controller.cycleModule(dir, this@apply) },
                             onRefreshWeather = { controller.weatherCollector.refreshWeather(force = true) },
-                            onSecondaryTap = { controller.handleHorizontalSwipe(1, this@apply) },
+                            onSecondaryTap = { controller.cycleModule(1, this@apply) },
                             onUserInteraction = { controller.resetAutoCollapseTimer() },
                         )
                     }
@@ -342,13 +345,16 @@ class DynamicIslandService :
         val key = "$shouldShow:${bounds.width}x${bounds.height}:$targetX:$targetY"
         if (key == lastAppliedLayoutKey) return
 
-        val isCollapsing = wasExpanded && !state.isExpanded && shouldShow
+        val isCollapsingOrHiding = (wasExpanded && !state.isExpanded && shouldShow) ||
+            (wasShowing && !shouldShow)
         wasExpanded = state.isExpanded
+        wasShowing = shouldShow
 
-        if (isCollapsing) {
+        if (isCollapsingOrHiding) {
             collapseResizeJob?.cancel()
             collapseResizeJob = serviceScope.launch {
-                delay(340L)
+                // Keep window visible/expanded while the island tucks into the camera cutout at 120Hz
+                delay(320L)
                 applyWindowLayout(container, params, shouldShow, bounds, targetX, targetY, key)
             }
         } else {

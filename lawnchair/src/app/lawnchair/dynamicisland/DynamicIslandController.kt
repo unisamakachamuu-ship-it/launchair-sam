@@ -473,7 +473,12 @@ class DynamicIslandController @Inject constructor(
 
     fun dismissItem(item: DynamicIslandItem) {
         when (item) {
-            is DynamicIslandItem.NotificationItem -> notificationCollector.dismissNotification(item)
+            is DynamicIslandItem.NotificationItem -> {
+                notificationCollector.dismissNotification(item)
+                if (_uiState.value.activeQueue.size <= 1) {
+                    isExpanded.value = false
+                }
+            }
             else -> {
                 val queue = _uiState.value.activeQueue
                 if (queue.size > 1) {
@@ -483,6 +488,22 @@ class DynamicIslandController @Inject constructor(
                 }
             }
         }
+    }
+
+    fun clearAllNotifications() {
+        notificationCollector.dismissAllNotifications()
+        if (_uiState.value.activeQueue.none { it !is DynamicIslandItem.NotificationItem }) {
+            isExpanded.value = false
+        }
+    }
+
+    fun cycleModule(direction: Int, anchorView: View? = null) {
+        val state = _uiState.value
+        val queue = state.activeQueue
+        if (queue.size <= 1) return
+        triggerHaptic(anchorView, isExpand = false)
+        selectedIndex.value = (state.selectedIndex + if (direction >= 0) 1 else -1).mod(queue.size)
+        resetAutoCollapseTimer()
     }
 
     private fun triggerHaptic(view: View?, isExpand: Boolean) {
