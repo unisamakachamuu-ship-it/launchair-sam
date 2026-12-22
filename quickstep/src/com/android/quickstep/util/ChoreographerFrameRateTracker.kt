@@ -33,4 +33,14 @@ object ChoreographerFrameRateTracker : RefreshRateTracker {
             } catch (_: NoSuchMethodError) {
                 16
             }
+
+    override val singleFrameMsFloat: Float
+        get() =
+            try {
+                Choreographer.getMainThreadInstance()?.let {
+                    (it.frameIntervalNanos / 1_000_000f).coerceAtLeast(1f)
+                } ?: 8.333f
+            } catch (_: NoSuchMethodError) {
+                16f
+            }
 }

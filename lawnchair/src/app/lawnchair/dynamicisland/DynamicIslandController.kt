@@ -506,7 +506,7 @@ class DynamicIslandController @Inject constructor(
 
     private fun resolveAccentColorInt(raw: Int): Int = if (raw == 0) 0xFF007FFF.toInt() else raw
 
-    private fun <T> com.patrykmichalik.opto.core.PreferenceImpl<T, *>.getBlockingOrDefault(fallback: T): T =
+    private fun <C, S> com.patrykmichalik.opto.core.PreferenceImpl<C, S>.getBlockingOrDefault(fallback: C): C =
         runCatching { firstCached(prefs2) }.getOrDefault(fallback)
 
     override fun close() {
