@@ -64,6 +64,7 @@ import app.lawnchair.NotificationManager;
 import app.lawnchair.data.folder.service.FolderService;
 import app.lawnchair.data.iconoverride.IconOverrideRepository;
 import app.lawnchair.data.wallpaper.service.WallpaperService;
+import app.lawnchair.dynamicisland.DynamicIslandController;
 import app.lawnchair.font.FontCache;
 import app.lawnchair.font.FontManager;
 import app.lawnchair.font.googlefonts.GoogleFontsListing;
@@ -150,6 +151,7 @@ public interface LauncherBaseAppComponent {
 
     LawnchairActivityCachingLogic getLawnchairActivityCachingLogic();
     FolderService getFolderService();
+    DynamicIslandController getDynamicIslandController();
 
     /** Builder for LauncherBaseAppComponent. */
     interface Builder {

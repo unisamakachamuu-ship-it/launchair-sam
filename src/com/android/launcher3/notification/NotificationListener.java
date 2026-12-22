@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import app.lawnchair.NotificationManager;
+import app.lawnchair.preferences2.PreferenceManager2;
 
 /**
  * A {@link NotificationListenerService} that sends updates to its
@@ -244,8 +245,22 @@ public class NotificationListener extends NotificationListenerService {
     }
 
     private void onNotificationSettingsChanged(boolean areNotificationDotsEnabled) {
-        if (!areNotificationDotsEnabled && sIsConnected) {
+        boolean dynamicIslandEnabled = false;
+        try {
+            dynamicIslandEnabled = PreferenceManager2.getInstance(this).isDynamicIslandEnabledCached();
+        } catch (Throwable ignored) {
+        }
+        if (!areNotificationDotsEnabled && !dynamicIslandEnabled && sIsConnected) {
             requestUnbind();
+        }
+    }
+
+    public void cancelNotificationSafely(@Nullable String key) {
+        if (key == null || !sIsConnected) return;
+        try {
+            cancelNotification(key);
+        } catch (Throwable e) {
+            Log.w(TAG, "Failed to cancel notification: " + key, e);
         }
     }
 

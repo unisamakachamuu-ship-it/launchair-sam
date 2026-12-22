@@ -134,7 +134,10 @@ public class SpringAnimationBuilder {
     }
 
     public SpringAnimationBuilder computeParams() {
-        int singleFrameMs = RefreshRateTracker.getSingleFrameMs(mContext);
+        float singleFrameMs = com.android.launcher3.dagger.LauncherComponentProvider
+                .getAppComponent(mContext)
+                .getFrameRateProvider()
+                .getSingleFrameMsFloat();
         double naturalFreq = Math.sqrt(mStiffness);
         double dampedFreq = naturalFreq * Math.sqrt(1 - mDampingRatio * mDampingRatio);
 

@@ -33,6 +33,8 @@ import app.lawnchair.ui.preferences.destinations.DebugMenuPreferences
 import app.lawnchair.ui.preferences.destinations.DismissedPredictionAppsPreferences
 import app.lawnchair.ui.preferences.destinations.DockPreferences
 import app.lawnchair.ui.preferences.destinations.DummyPreference
+import app.lawnchair.ui.preferences.destinations.DynamicIslandAppFilterPreferences
+import app.lawnchair.ui.preferences.destinations.DynamicIslandPreferences
 import app.lawnchair.ui.preferences.destinations.ExperimentalFeaturesPreferences
 import app.lawnchair.ui.preferences.destinations.FeatureFlagsPreference
 import app.lawnchair.ui.preferences.destinations.FolderPreferences
@@ -162,6 +164,13 @@ fun PreferenceNavigation(
             deepLinks = getDeepLink(Smartspace),
         ) { SmartspacePreferences(fromWidget = false) }
         composable<SmartspaceWidget> { SmartspacePreferences(fromWidget = true) }
+
+        composable<DynamicIsland>(
+            deepLinks = getDeepLink(DynamicIsland),
+        ) { DynamicIslandPreferences() }
+        composable<DynamicIslandAppFilter>(
+            deepLinks = getDeepLink(DynamicIslandAppFilter),
+        ) { DynamicIslandAppFilterPreferences() }
 
         composable<AppDrawer>(
             deepLinks = getDeepLink(AppDrawer),

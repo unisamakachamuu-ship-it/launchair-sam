@@ -80,6 +80,13 @@ class ColorPreferenceModelList @Inject constructor(
                 dynamicEntries = dynamicColorsWithDefault,
             ),
         )
+        registerModel(
+            ColorPreferenceModel(
+                prefObject = prefs.dynamicIslandAccentColor,
+                labelRes = R.string.dynamic_island_accent_color_label,
+                dynamicEntries = dynamicColors,
+            ),
+        )
     }
 
     operator fun get(key: String): ColorPreferenceModel = models.getValue(key)

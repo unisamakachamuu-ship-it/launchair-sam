@@ -26,11 +26,18 @@ import com.android.launcher3.dagger.LauncherComponentProvider.appComponent
 import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.Executors
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 /** Utility class to track refresh rate of the current device */
 interface RefreshRateTracker {
 
     val singleFrameMs: Int
+
+    val singleFrameMsFloat: Float
+        get() = singleFrameMs.toFloat()
+
+    val refreshRateHz: Float
+        get() = if (singleFrameMs > 0) 1000f / singleFrameMs else 60f
 
     @LauncherAppSingleton
     class RefreshRateTrackerImpl
@@ -44,16 +51,32 @@ interface RefreshRateTracker {
                 tracker.addCloseable { it.unregisterDisplayListener(this) }
             }
 
-        override var singleFrameMs: Int = updateSingleFrameMs()
+        override var refreshRateHz: Float = updateRefreshRateHz()
+            private set
 
-        private fun updateSingleFrameMs(): Int {
-            val refreshRate = displayManager.getDisplay(DEFAULT_DISPLAY)?.refreshRate
-            return if (refreshRate != null && refreshRate > 0) (1000 / refreshRate).toInt() else 16
+        override var singleFrameMsFloat: Float = 1000f / refreshRateHz
+            private set
+
+        override var singleFrameMs: Int = singleFrameMsFloat.roundToInt().coerceAtLeast(1)
+            private set
+
+        private fun updateRefreshRateHz(): Float {
+            val display = displayManager.getDisplay(DEFAULT_DISPLAY)
+            val currentRate = display?.refreshRate ?: 60f
+            val maxModeRate = display?.supportedModes
+                ?.maxOfOrNull { it.refreshRate }
+                ?: currentRate
+            // Use the highest active/supported display rate when adaptive LTPO drops temporarily
+            val effectiveRate = maxOf(currentRate, maxModeRate)
+            return if (effectiveRate > 0f) effectiveRate else 60f
         }
 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == DEFAULT_DISPLAY) {
-                singleFrameMs = updateSingleFrameMs()
+                val hz = updateRefreshRateHz()
+                refreshRateHz = hz
+                singleFrameMsFloat = 1000f / hz
+                singleFrameMs = singleFrameMsFloat.roundToInt().coerceAtLeast(1)
             }
         }
 

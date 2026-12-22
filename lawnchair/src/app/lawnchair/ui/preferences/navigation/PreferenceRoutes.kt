@@ -93,6 +93,16 @@ data object Smartspace : PreferenceRootRoute, PreferenceDeepLink {
 }
 
 @Serializable
+data object DynamicIsland : PreferenceRootRoute, PreferenceDeepLink {
+    override val deepLink = "$URI/dynamic-island"
+}
+
+@Serializable
+data object DynamicIslandAppFilter : PreferenceRoute, PreferenceDeepLink {
+    override val deepLink = "$URI/dynamic-island-app-filter"
+}
+
+@Serializable
 data object About : PreferenceRootRoute, PreferenceDeepLink {
     override val deepLink = "$URI/about"
 }

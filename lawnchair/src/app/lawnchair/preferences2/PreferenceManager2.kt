@@ -30,6 +30,15 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.lawnchair.animation.FolderAnimationSpeed
 import app.lawnchair.data.Converters
+import app.lawnchair.dynamicisland.DynamicIslandAppFilterMode
+import app.lawnchair.dynamicisland.DynamicIslandColorMode
+import app.lawnchair.dynamicisland.DynamicIslandDimensions
+import app.lawnchair.dynamicisland.DynamicIslandGestureAction
+import app.lawnchair.dynamicisland.DynamicIslandModuleType
+import app.lawnchair.dynamicisland.DynamicIslandMotionPreset
+import app.lawnchair.dynamicisland.DynamicIslandPositionPreset
+import app.lawnchair.dynamicisland.DynamicIslandStyle
+import app.lawnchair.dynamicisland.DynamicIslandSwipeAction
 import app.lawnchair.font.FontCache
 import app.lawnchair.gestures.config.GestureHandlerConfig
 import app.lawnchair.gestures.handlers.SleepMode
@@ -967,6 +976,218 @@ class PreferenceManager2 @Inject constructor(
         key = booleanPreferencesKey(name = "enable_sam_auto_download"),
         defaultValue = true,
     )
+
+    // Dynamic Island preferences
+    val dynamicIslandEnabled = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_enabled"),
+        defaultValue = false,
+    )
+
+    val dynamicIslandPositionPreset = preference(
+        key = stringPreferencesKey(name = "dynamic_island_position_preset"),
+        defaultValue = DynamicIslandPositionPreset.S24_ULTRA_DEFAULT,
+        parse = DynamicIslandPositionPreset::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandAutoDetectCutout = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_auto_detect_cutout"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandOffsetX = preference(
+        key = floatPreferencesKey(name = "dynamic_island_offset_x"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.offsetX,
+    )
+
+    val dynamicIslandOffsetY = preference(
+        key = floatPreferencesKey(name = "dynamic_island_offset_y"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.offsetY,
+    )
+
+    val dynamicIslandCompactWidth = preference(
+        key = floatPreferencesKey(name = "dynamic_island_compact_width"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.compactWidth,
+    )
+
+    val dynamicIslandCompactHeight = preference(
+        key = floatPreferencesKey(name = "dynamic_island_compact_height"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.compactHeight,
+    )
+
+    val dynamicIslandExpandedWidth = preference(
+        key = floatPreferencesKey(name = "dynamic_island_expanded_width"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.expandedWidth,
+    )
+
+    val dynamicIslandExpandedHeight = preference(
+        key = floatPreferencesKey(name = "dynamic_island_expanded_height"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.expandedHeight,
+    )
+
+    val dynamicIslandHorizontalPadding = preference(
+        key = floatPreferencesKey(name = "dynamic_island_horizontal_padding"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.horizontalPadding,
+    )
+
+    val dynamicIslandCornerRadius = preference(
+        key = floatPreferencesKey(name = "dynamic_island_corner_radius"),
+        defaultValue = DynamicIslandDimensions.S24_ULTRA_DEFAULT.cornerRadius,
+    )
+
+    val dynamicIslandStyle = preference(
+        key = stringPreferencesKey(name = "dynamic_island_style"),
+        defaultValue = DynamicIslandStyle.SOLID_AMOLED,
+        parse = DynamicIslandStyle::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandColorMode = preference(
+        key = stringPreferencesKey(name = "dynamic_island_color_mode"),
+        defaultValue = DynamicIslandColorMode.PITCH_BLACK,
+        parse = DynamicIslandColorMode::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandDynamicMediaColor = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_dynamic_media_color"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandAccentColor = preference(
+        key = stringPreferencesKey(name = "dynamic_island_accent_color"),
+        parse = ColorOption::fromString,
+        save = ColorOption::toString,
+        defaultValue = ColorOption.SystemAccent,
+    )
+
+    val dynamicIslandOpacity = preference(
+        key = floatPreferencesKey(name = "dynamic_island_opacity"),
+        defaultValue = 0.94f,
+    )
+
+    val dynamicIslandMotionPreset = preference(
+        key = stringPreferencesKey(name = "dynamic_island_motion_preset"),
+        defaultValue = DynamicIslandMotionPreset.EXPRESSIVE_BOUNCY,
+        parse = DynamicIslandMotionPreset::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandSpringBounciness = preference(
+        key = floatPreferencesKey(name = "dynamic_island_spring_bounciness"),
+        defaultValue = 0.72f,
+    )
+
+    val dynamicIslandSpringSpeed = preference(
+        key = floatPreferencesKey(name = "dynamic_island_spring_speed"),
+        defaultValue = 1.0f,
+    )
+
+    val dynamicIslandAutoHideFullscreen = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_auto_hide_fullscreen"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandAutoHideLandscape = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_auto_hide_landscape"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandExpandTimeoutSec = preference(
+        key = intPreferencesKey(name = "dynamic_island_expand_timeout_sec"),
+        defaultValue = 8,
+    )
+
+    val dynamicIslandHaptics = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_haptics"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandSingleTapAction = preference(
+        key = stringPreferencesKey(name = "dynamic_island_single_tap_action"),
+        defaultValue = DynamicIslandGestureAction.OPEN_APP,
+        parse = DynamicIslandGestureAction::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandLongPressAction = preference(
+        key = stringPreferencesKey(name = "dynamic_island_long_press_action"),
+        defaultValue = DynamicIslandGestureAction.TOGGLE_EXPAND,
+        parse = DynamicIslandGestureAction::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandSwipeAction = preference(
+        key = stringPreferencesKey(name = "dynamic_island_swipe_action"),
+        defaultValue = DynamicIslandSwipeAction.SWITCH_OR_DISMISS,
+        parse = DynamicIslandSwipeAction::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandModuleMedia = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_media"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleNotifications = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_notifications"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleNavigation = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_navigation"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleDownloads = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_downloads"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleWeather = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_weather"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleCalls = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_calls"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleTimers = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_timers"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandModuleSystem = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_module_system"),
+        defaultValue = true,
+    )
+
+    val dynamicIslandWeatherUseFahrenheit = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_weather_fahrenheit"),
+        defaultValue = false,
+    )
+
+    val dynamicIslandModuleOrder = serializablePreference(
+        key = stringPreferencesKey(name = "dynamic_island_module_order"),
+        defaultValue = DynamicIslandModuleType.DEFAULT_ORDER,
+    )
+
+    val dynamicIslandAppFilterMode = preference(
+        key = stringPreferencesKey(name = "dynamic_island_app_filter_mode"),
+        defaultValue = DynamicIslandAppFilterMode.BLOCKLIST,
+        parse = DynamicIslandAppFilterMode::fromString,
+        save = { it.name },
+    )
+
+    val dynamicIslandFilteredApps = preference(
+        key = stringSetPreferencesKey(name = "dynamic_island_filtered_apps"),
+        defaultValue = emptySet(),
+    )
+
+    fun isDynamicIslandEnabledCached(): Boolean =
+        dynamicIslandEnabled.firstCached(this)
 
     private inline fun <reified T> serializablePreference(
         key: Preferences.Key<String>,

@@ -1166,4 +1166,13 @@
     <string name="lawnchair_action_failed">Failed to trigger action</string>
 
     <string name="please_wait">Please wait…</string>
+
+    <!-- Dynamic Island -->
+    <string name="dynamic_island_label">Dynamic Island</string>
+    <string name="dynamic_island_description">Interactive pill around camera cutout for media, alerts, maps &amp; live activities</string>
+    <string name="dynamic_island_enable_label">Enable Dynamic Island</string>
+    <string name="dynamic_island_enable_description">Floating 120Hz Material 3 Expressive overlay calibrated for Galaxy S24 Ultra</string>
+    <string name="dynamic_island_service_running">Dynamic Island overlay active</string>
+    <string name="dynamic_island_accent_color_label">Island accent color</string>
+    <string name="dynamic_island_app_filter_label">App blocklist / allowlist</string>
 </resources>

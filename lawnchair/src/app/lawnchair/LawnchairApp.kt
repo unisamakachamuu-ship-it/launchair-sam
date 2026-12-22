@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.profileinstaller.ProfileInstaller
 import app.lawnchair.backup.LawnchairBackup
+import app.lawnchair.dynamicisland.DynamicIslandController
 import app.lawnchair.flowerpot.Flowerpot
 import app.lawnchair.preferences.PreferenceManager
 import app.lawnchair.ui.ModalBottomSheetContent
@@ -83,7 +84,11 @@ class LawnchairApp : LauncherApplication() {
         // Framework crash workaround on Android 15 and below, see DecorReattachGuard.
         DecorReattachGuard.install(this)
         scheduleBaselineProfileInstall()
-        if (isMainProcess) LawnchairBackup.finishPendingRestore(this)
+        if (isMainProcess) {
+            LawnchairBackup.finishPendingRestore(this)
+            // Initialize Dynamic Island controller so overlay service syncs automatically on launch
+            DynamicIslandController.getInstance(this)
+        }
     }
 
     private fun isMainProcess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
