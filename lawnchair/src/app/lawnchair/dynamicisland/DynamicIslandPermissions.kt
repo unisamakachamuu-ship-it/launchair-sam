@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import app.lawnchair.LawnchairApp
 import app.lawnchair.ui.preferences.components.isNotificationServiceEnabled
 import com.android.launcher3.notification.NotificationListener
 import com.android.launcher3.settings.SettingsActivity.EXTRA_FRAGMENT_ARGS
@@ -17,19 +18,24 @@ import com.android.launcher3.settings.SettingsActivity.EXTRA_FRAGMENT_HIGHLIGHT_
 
 data class DynamicIslandPermissionStatus(
     val overlayGranted: Boolean,
+    val accessibilityGranted: Boolean,
     val notificationListenerGranted: Boolean,
     val postNotificationsGranted: Boolean,
     val locationGranted: Boolean,
     val bluetoothConnectGranted: Boolean,
 ) {
+    val canShowOverlay: Boolean
+        get() = overlayGranted || accessibilityGranted
+
     val corePermissionsGranted: Boolean
-        get() = overlayGranted && notificationListenerGranted
+        get() = canShowOverlay && notificationListenerGranted
 }
 
 object DynamicIslandPermissions {
 
     fun checkStatus(context: Context): DynamicIslandPermissionStatus {
         val overlayGranted = Settings.canDrawOverlays(context)
+        val accessibilityGranted = LawnchairApp.instance.isAccessibilityServiceBound()
         val notificationListenerGranted = isNotificationServiceEnabled(context)
         val postNotificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -54,6 +60,7 @@ object DynamicIslandPermissions {
 
         return DynamicIslandPermissionStatus(
             overlayGranted = overlayGranted,
+            accessibilityGranted = accessibilityGranted,
             notificationListenerGranted = notificationListenerGranted,
             postNotificationsGranted = postNotificationsGranted,
             locationGranted = locationGranted,
@@ -66,6 +73,13 @@ object DynamicIslandPermissions {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             "package:${context.packageName}".toUri(),
         ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }

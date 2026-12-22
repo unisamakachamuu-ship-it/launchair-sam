@@ -1093,6 +1093,11 @@ class PreferenceManager2 @Inject constructor(
         defaultValue = true,
     )
 
+    val dynamicIslandHideStatusBar = preference(
+        key = booleanPreferencesKey(name = "dynamic_island_hide_status_bar"),
+        defaultValue = true,
+    )
+
     val dynamicIslandExpandTimeoutSec = preference(
         key = intPreferencesKey(name = "dynamic_island_expand_timeout_sec"),
         defaultValue = 8,
@@ -1105,7 +1110,7 @@ class PreferenceManager2 @Inject constructor(
 
     val dynamicIslandSingleTapAction = preference(
         key = stringPreferencesKey(name = "dynamic_island_single_tap_action"),
-        defaultValue = DynamicIslandGestureAction.OPEN_APP,
+        defaultValue = DynamicIslandGestureAction.TOGGLE_EXPAND,
         parse = DynamicIslandGestureAction::fromString,
         save = { it.name },
     )

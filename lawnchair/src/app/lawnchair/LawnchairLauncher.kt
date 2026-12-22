@@ -35,6 +35,7 @@ import app.lawnchair.LawnchairApp.Companion.showQuickstepWarningIfNecessary
 import app.lawnchair.compat.LawnchairQuickstepCompat
 import app.lawnchair.data.AppDatabase
 import app.lawnchair.data.wallpaper.service.WallpaperService
+import app.lawnchair.dynamicisland.DynamicIslandController
 import app.lawnchair.gestures.GestureController
 import app.lawnchair.gestures.VerticalSwipeTouchController
 import app.lawnchair.gestures.config.GestureHandlerConfig
@@ -91,6 +92,7 @@ import com.kieronquinn.app.smartspacer.sdk.client.SmartspacerClient
 import com.patrykmichalik.opto.core.onEach
 import dev.kdrag0n.monet.theme.ColorScheme
 import java.util.stream.Stream
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -180,16 +182,26 @@ class LawnchairLauncher : QuickstepLauncher() {
             }
         }
 
-        preferenceManager2.showStatusBar.get().distinctUntilChanged().onEach {
+        val dynamicIslandController = DynamicIslandController.getInstance(this)
+        combine(
+            preferenceManager2.showStatusBar.get(),
+            preferenceManager2.dynamicIslandEnabled.get(),
+            preferenceManager2.dynamicIslandHideStatusBar.get(),
+            dynamicIslandController.uiState,
+        ) { showStatusBar, islandEnabled, hideStatusBarForIsland, islandState ->
+            val islandHidesStatusBar = islandEnabled && hideStatusBarForIsland &&
+                (islandState.primaryItem != null || islandState.isExpanded)
+            showStatusBar && !islandHidesStatusBar
+        }.distinctUntilChanged().onEach { shouldShowStatusBar ->
             with(insetsController) {
-                if (it) {
+                if (shouldShowStatusBar) {
                     show(WindowInsetsCompat.Type.statusBars())
                 } else {
                     hide(WindowInsetsCompat.Type.statusBars())
                 }
             }
             with(launcher.stateManager) {
-                if (it) {
+                if (shouldShowStatusBar) {
                     removeStateListener(noStatusBarStateListener)
                 } else {
                     addStateListener(noStatusBarStateListener)

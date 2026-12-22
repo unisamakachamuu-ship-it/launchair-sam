@@ -29,8 +29,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,7 +119,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun DynamicIslandOverlayRoot(
@@ -261,48 +263,77 @@ fun DynamicIslandOverlayRoot(
                         )
                         .border(width = borderWidth, color = borderColor, shape = shape)
                         .pointerInput(primary.id, uiState.isExpanded) {
-                            detectTapGestures(
-                                onTap = {
+                            coroutineScope {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
                                     onUserInteraction()
-                                    if (uiState.isExpanded) {
-                                        onOpenApp(primary)
-                                    } else {
-                                        onSingleTap(primary)
-                                    }
-                                },
-                                onLongPress = {
-                                    onUserInteraction()
-                                    onLongPress(primary)
-                                },
-                            )
-                        }
-                        .pointerInput(primary.id, uiState.isExpanded) {
-                            var dragX = 0f
-                            var dragY = 0f
-                            detectDragGestures(
-                                onDragStart = {
-                                    dragX = 0f
-                                    dragY = 0f
-                                    onUserInteraction()
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragX += dragAmount.x
-                                    dragY += dragAmount.y
-                                },
-                                onDragEnd = {
-                                    val thresholdPx = 36f * density
-                                    if (abs(dragY) > abs(dragX) && abs(dragY) > thresholdPx) {
-                                        if (dragY > 0 && !uiState.isExpanded) {
-                                            onExpand()
-                                        } else if (dragY < 0 && uiState.isExpanded) {
-                                            onCollapse()
+                                    val startPos = down.position
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+                                    var lastPos = startPos
+                                    var exceededTapSlop = false
+                                    var longPressTriggered = false
+                                    val tapSlopPx = 10f * density
+                                    val swipeThresholdPx = 28f * density
+
+                                    val longPressJob = launch {
+                                        delay(380L)
+                                        if (!exceededTapSlop) {
+                                            longPressTriggered = true
+                                            onLongPress(primary)
                                         }
-                                    } else if (abs(dragX) > thresholdPx) {
-                                        onHorizontalSwipe(if (dragX > 0) 1 else -1)
                                     }
-                                },
-                            )
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                            ?: break
+
+                                        if (change.isConsumed) {
+                                            longPressJob.cancel()
+                                            break
+                                        }
+
+                                        if (!change.pressed) {
+                                            longPressJob.cancel()
+                                            if (!longPressTriggered) {
+                                                if (abs(totalDy) > abs(totalDx) && abs(totalDy) > swipeThresholdPx) {
+                                                    if (totalDy > 0 && !uiState.isExpanded) {
+                                                        onExpand()
+                                                    } else if (totalDy < 0 && uiState.isExpanded) {
+                                                        onCollapse()
+                                                    }
+                                                } else if (abs(totalDx) > swipeThresholdPx) {
+                                                    onHorizontalSwipe(if (totalDx > 0) 1 else -1)
+                                                } else if (!exceededTapSlop) {
+                                                    if (uiState.isExpanded) {
+                                                        onOpenApp(primary)
+                                                    } else {
+                                                        onSingleTap(primary)
+                                                    }
+                                                }
+                                            }
+                                            break
+                                        }
+
+                                        val delta = change.position - lastPos
+                                        lastPos = change.position
+                                        totalDx += delta.x
+                                        totalDy += delta.y
+
+                                        if (!exceededTapSlop &&
+                                            (abs(totalDx) > tapSlopPx || abs(totalDy) > tapSlopPx)
+                                        ) {
+                                            exceededTapSlop = true
+                                            longPressJob.cancel()
+                                        }
+                                        if (exceededTapSlop) {
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                            }
                         },
                 ) {
                     AnimatedContent(

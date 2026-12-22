@@ -35,6 +35,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.lawnchair.LawnchairApp
 import app.lawnchair.ui.preferences.PreferenceActivity
 import app.lawnchair.ui.preferences.navigation.DynamicIsland
 import app.lawnchair.ui.theme.LawnchairTheme
@@ -62,11 +63,12 @@ class DynamicIslandService :
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
-    private lateinit var windowManager: WindowManager
+    private lateinit var activeWindowManager: WindowManager
     private lateinit var controller: DynamicIslandController
 
     private var rootContainer: FrameLayout? = null
     private var wmParams: WindowManager.LayoutParams? = null
+    private var attachedWithAccessibility: Boolean = false
     private var lastAppliedLayoutKey: String? = null
     private var wasExpanded: Boolean = false
     private var collapseResizeJob: Job? = null
@@ -77,16 +79,14 @@ class DynamicIslandService :
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
-        windowManager = getSystemService(WindowManager::class.java)
         controller = DynamicIslandController.getInstance(this)
-
         startForegroundCompact()
 
-        if (Settings.canDrawOverlays(this)) {
+        if (canAttachAnyOverlay(this)) {
             attachOverlay()
             observeStateForWindowBounds()
         } else {
-            Log.w(TAG, "Overlay permission missing; waiting before attaching Dynamic Island")
+            Log.w(TAG, "Neither Accessibility nor Overlay permission granted; stopping DynamicIslandService")
             stopSelf()
             return
         }
@@ -96,10 +96,20 @@ class DynamicIslandService :
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.canDrawOverlays(this)) {
+        if (!canAttachAnyOverlay(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
+
+        val shouldUseA11y = LawnchairApp.instance.isAccessibilityServiceBound()
+        val reattach = intent?.action == ACTION_REATTACH ||
+            (rootContainer != null && attachedWithAccessibility != shouldUseA11y)
+
+        if (reattach) {
+            detachOverlay()
+            lastAppliedLayoutKey = null
+        }
+
         if (rootContainer == null) {
             attachOverlay()
         }
@@ -164,7 +174,13 @@ class DynamicIslandService :
     private fun attachOverlay() {
         if (rootContainer != null) return
 
-        val container = object : FrameLayout(this) {
+        val a11yService = LawnchairApp.instance.accessibilityService
+        val useAccessibility = a11yService != null
+        val hostContext: Context = a11yService ?: this
+        activeWindowManager = hostContext.getSystemService(WindowManager::class.java)
+        attachedWithAccessibility = useAccessibility
+
+        val container = object : FrameLayout(hostContext) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.action == MotionEvent.ACTION_OUTSIDE && controller.uiState.value.isExpanded) {
                     controller.setExpanded(false, this)
@@ -181,7 +197,7 @@ class DynamicIslandService :
             }
         }
 
-        val composeView = ComposeView(this).apply {
+        val composeView = ComposeView(hostContext).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             HighRefreshRateHelper.apply120HzView(this)
             setContent {
@@ -223,15 +239,36 @@ class DynamicIslandService :
         )
 
         val initialState = controller.uiState.value
-        val params = createLayoutParams(initialState)
+        val params = createLayoutParams(initialState, useAccessibility)
 
         runCatching {
-            windowManager.addView(container, params)
+            activeWindowManager.addView(container, params)
             rootContainer = container
             wmParams = params
             controller.updateCutoutMetrics(CutoutCalibrator.inspectCutout(this, container))
+            updateOverlayLayoutIfNeeded(initialState)
         }.onFailure {
-            Log.e(TAG, "Failed to attach Dynamic Island overlay", it)
+            Log.e(TAG, "Failed to attach Dynamic Island overlay (accessibility=$useAccessibility)", it)
+            if (useAccessibility && Settings.canDrawOverlays(this)) {
+                attachedWithAccessibility = false
+                fallbackToApplicationOverlay(container, initialState)
+            } else {
+                stopSelf()
+            }
+        }
+    }
+
+    private fun fallbackToApplicationOverlay(container: FrameLayout, initialState: DynamicIslandUiState) {
+        activeWindowManager = getSystemService(WindowManager::class.java)
+        val params = createLayoutParams(initialState, useAccessibility = false)
+        runCatching {
+            activeWindowManager.addView(container, params)
+            rootContainer = container
+            wmParams = params
+            controller.updateCutoutMetrics(CutoutCalibrator.inspectCutout(this, container))
+            updateOverlayLayoutIfNeeded(initialState)
+        }.onFailure {
+            Log.e(TAG, "Fallback TYPE_APPLICATION_OVERLAY failed", it)
             stopSelf()
         }
     }
@@ -240,7 +277,7 @@ class DynamicIslandService :
         val view = rootContainer ?: return
         rootContainer = null
         wmParams = null
-        runCatching { windowManager.removeViewImmediate(view) }
+        runCatching { activeWindowManager.removeViewImmediate(view) }
     }
 
     private fun observeStateForWindowBounds() {
@@ -251,21 +288,31 @@ class DynamicIslandService :
         }
     }
 
-    private fun createLayoutParams(state: DynamicIslandUiState): WindowManager.LayoutParams {
+    private fun createLayoutParams(
+        state: DynamicIslandUiState,
+        useAccessibility: Boolean,
+    ): WindowManager.LayoutParams {
         val dims = state.dimensions
         val density = resources.displayMetrics.density
         val bounds = computeWindowBoundsPx(state, density)
+
+        val windowType = if (useAccessibility) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
 
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
 
         return WindowManager.LayoutParams(
             bounds.width,
             bounds.height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
@@ -301,7 +348,6 @@ class DynamicIslandService :
         if (isCollapsing) {
             collapseResizeJob?.cancel()
             collapseResizeJob = serviceScope.launch {
-                // Keep window bounds expanded until the 120Hz spring collapse animation settles
                 delay(340L)
                 applyWindowLayout(container, params, shouldShow, bounds, targetX, targetY, key)
             }
@@ -327,7 +373,7 @@ class DynamicIslandService :
         params.x = targetX
         params.y = targetY
         HighRefreshRateHelper.apply120HzLayoutParams(params, this)
-        runCatching { windowManager.updateViewLayout(container, params) }
+        runCatching { activeWindowManager.updateViewLayout(container, params) }
     }
 
     private fun computeWindowBoundsPx(state: DynamicIslandUiState, density: Float): WindowSizePx {
@@ -335,12 +381,12 @@ class DynamicIslandService :
         val hasSplit = !state.isExpanded && state.secondaryItem != null
         val contentWidthDp = when {
             state.isExpanded -> dims.expandedWidth + 24f
-            hasSplit -> dims.compactWidth + 84f
-            else -> dims.compactWidth + 24f
+            hasSplit -> dims.compactWidth + 92f
+            else -> dims.compactWidth + 32f
         }
         val contentHeightDp = when {
-            state.isExpanded -> dims.expandedHeight + 36f
-            else -> dims.compactHeight + 24f
+            state.isExpanded -> dims.expandedHeight + 40f
+            else -> dims.compactHeight + 30f
         }
         return WindowSizePx(
             width = (contentWidthDp * density).roundToInt().coerceAtLeast(1),
@@ -354,10 +400,20 @@ class DynamicIslandService :
         private const val TAG = "DynamicIslandService"
         private const val CHANNEL_ID = "dynamic_island_overlay"
         private const val NOTIFICATION_ID = 49201
+        private const val ACTION_REATTACH = "app.lawnchair.dynamicisland.ACTION_REATTACH"
 
-        fun syncServiceState(context: Context, shouldRun: Boolean) {
-            val intent = Intent(context, DynamicIslandService::class.java)
-            if (shouldRun && Settings.canDrawOverlays(context)) {
+        fun canAttachAnyOverlay(context: Context): Boolean =
+            LawnchairApp.instance.isAccessibilityServiceBound() || Settings.canDrawOverlays(context)
+
+        fun syncServiceState(
+            context: Context,
+            shouldRun: Boolean,
+            reattach: Boolean = false,
+        ) {
+            val intent = Intent(context, DynamicIslandService::class.java).apply {
+                if (reattach) action = ACTION_REATTACH
+            }
+            if (shouldRun && canAttachAnyOverlay(context)) {
                 runCatching {
                     context.startForegroundService(intent)
                 }.onFailure {

@@ -20,6 +20,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import app.lawnchair.dynamicisland.DynamicIslandController
 
 class LawnchairAccessibilityService : AccessibilityService() {
 
@@ -35,10 +36,12 @@ class LawnchairAccessibilityService : AccessibilityService() {
             packageNames = emptyArray()
         }
         lawnchairApp.accessibilityService = this
+        DynamicIslandController.getInstance(this).onAccessibilityServiceChanged(this)
     }
 
     override fun onDestroy() {
         lawnchairApp.accessibilityService = null
+        DynamicIslandController.getInstance(this).onAccessibilityServiceChanged(null)
         super.onDestroy()
     }
 

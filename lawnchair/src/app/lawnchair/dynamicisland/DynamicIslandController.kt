@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.view.HapticFeedbackConstants
 import android.view.View
+import app.lawnchair.LawnchairAccessibilityService
 import app.lawnchair.preferences2.PreferenceManager2
 import app.lawnchair.util.firstCached
 import com.android.launcher3.dagger.ApplicationContext
@@ -61,9 +62,11 @@ class DynamicIslandController @Inject constructor(
     private val selectedIndex = MutableStateFlow(0)
     private val cutoutMetrics = MutableStateFlow<CutoutMetricsDp?>(null)
     private val mediaArtColors = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val demoItem = MutableStateFlow<DynamicIslandItem?>(null)
 
     private var lastArtKey: String? = null
     private var autoCollapseJob: Job? = null
+    private var demoExpireJob: Job? = null
     private var collectorsStarted = false
 
     private val appearanceConfigFlow = combine(
@@ -165,6 +168,7 @@ class DynamicIslandController @Inject constructor(
         systemEventsCollector.callItem,
         systemEventsCollector.timerItem,
         systemEventsCollector.systemEvent,
+        demoItem,
     ) { args ->
         LiveItemsSnapshot(
             media = args[0] as DynamicIslandItem.MediaItem?,
@@ -174,7 +178,7 @@ class DynamicIslandController @Inject constructor(
             weather = args[4] as DynamicIslandItem.WeatherItem?,
             call = args[5] as DynamicIslandItem.CallItem?,
             timer = args[6] as DynamicIslandItem.TimerItem?,
-            system = args[7] as DynamicIslandItem.SystemEventItem?,
+            system = (args[7] as DynamicIslandItem.SystemEventItem?) ?: (args[8] as? DynamicIslandItem.SystemEventItem),
         )
     }
 
@@ -320,6 +324,34 @@ class DynamicIslandController @Inject constructor(
         cutoutMetrics.value = metrics
     }
 
+    fun onAccessibilityServiceChanged(@Suppress("UNUSED_PARAMETER") service: LawnchairAccessibilityService?) {
+        val enabled = prefs2.dynamicIslandEnabled.getBlockingOrDefault(false)
+        if (enabled) {
+            DynamicIslandService.syncServiceState(context, shouldRun = true, reattach = true)
+        }
+    }
+
+    fun triggerDemoPill() {
+        demoExpireJob?.cancel()
+        val now = System.currentTimeMillis()
+        demoItem.value = DynamicIslandItem.SystemEventItem(
+            id = "demo:s24ultra",
+            timestampMs = now,
+            kind = SystemEventKind.CHARGING,
+            title = "Dynamic Island Ready",
+            subtitle = "Tap to expand • Swipe to switch or collapse",
+            badgeText = "120Hz",
+            levelPercent = 100,
+            isTransientBoost = true,
+        )
+        demoExpireJob = scope.launch {
+            delay(15_000L)
+            if (!isExpanded.value) {
+                demoItem.value = null
+            }
+        }
+    }
+
     fun setExpanded(expanded: Boolean, anchorView: View? = null) {
         if (expanded == isExpanded.value) return
         if (expanded && _uiState.value.primaryItem == null) return
@@ -354,7 +386,7 @@ class DynamicIslandController @Inject constructor(
 
     fun handleSingleTap(item: DynamicIslandItem, anchorView: View? = null) {
         scope.launch {
-            val action = prefs2.dynamicIslandSingleTapAction.getBlockingOrDefault(DynamicIslandGestureAction.OPEN_APP)
+            val action = prefs2.dynamicIslandSingleTapAction.getBlockingOrDefault(DynamicIslandGestureAction.TOGGLE_EXPAND)
             executeGestureAction(action, item, anchorView)
         }
     }

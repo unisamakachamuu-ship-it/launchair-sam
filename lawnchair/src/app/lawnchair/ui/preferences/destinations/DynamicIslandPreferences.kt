@@ -144,6 +144,7 @@ fun DynamicIslandPreferences(
 
     val autoHideFullscreenAdapter = prefs2.dynamicIslandAutoHideFullscreen.getAdapter()
     val autoHideLandscapeAdapter = prefs2.dynamicIslandAutoHideLandscape.getAdapter()
+    val hideStatusBarAdapter = prefs2.dynamicIslandHideStatusBar.getAdapter()
     val expandTimeoutAdapter = prefs2.dynamicIslandExpandTimeoutSec.getAdapter()
     val hapticsAdapter = prefs2.dynamicIslandHaptics.getAdapter()
     val singleTapAdapter = prefs2.dynamicIslandSingleTapAction.getAdapter()
@@ -168,7 +169,7 @@ fun DynamicIslandPreferences(
     if (resumed) {
         DisposableEffect(enabledAdapter.state.value) {
             permissionStatus = DynamicIslandPermissions.checkStatus(context)
-            if (enabledAdapter.state.value && permissionStatus.overlayGranted) {
+            if (enabledAdapter.state.value && permissionStatus.canShowOverlay) {
                 DynamicIslandService.syncServiceState(context, shouldRun = true)
             }
             onDispose { }
@@ -259,20 +260,39 @@ fun DynamicIslandPreferences(
             label = stringResource(id = R.string.dynamic_island_enable_label),
             description = stringResource(id = R.string.dynamic_island_enable_description),
         ) {
-            if (!permissionStatus.overlayGranted) {
+            if (!permissionStatus.canShowOverlay) {
                 WarningPreference(
-                    text = "Grant \"Display over other apps\" below so Dynamic Island can float across apps and launchers.",
+                    text = "Enable Accessibility Service or \"Display over other apps\" below so Dynamic Island can float across apps and launchers.",
+                )
+            } else if (!permissionStatus.accessibilityGranted) {
+                WarningPreference(
+                    text = "Tip for Galaxy S24 Ultra & One UI: Enable Lawnchair Accessibility Service below so taps & swipes over the top status bar / camera cutout always register.",
                 )
             }
+            ClickablePreference(
+                label = "Test Live Dynamic Island Pill",
+                subtitle = "Pop a 15s interactive pill on your screen to test tap, expand & swipe",
+                onClick = { controller.triggerDemoPill() },
+            )
         }
 
         PreferenceGroup(heading = "Permissions & Setup") {
             PermissionRow(
+                title = "Accessibility Service (Recommended for S24 Ultra)",
+                subtitle = if (permissionStatus.accessibilityGranted) {
+                    "Granted — sits above status bar for 100% reliable top touch"
+                } else {
+                    "Required on One UI / Android 14+ to tap & expand over the status bar"
+                },
+                granted = permissionStatus.accessibilityGranted,
+                onClick = { DynamicIslandPermissions.openAccessibilitySettings(context) },
+            )
+            PermissionRow(
                 title = "Display over other apps",
                 subtitle = if (permissionStatus.overlayGranted) {
-                    "Granted — floating overlay active"
+                    "Granted — fallback floating overlay active"
                 } else {
-                    "Required for TYPE_APPLICATION_OVERLAY"
+                    "Required if Accessibility Service is off"
                 },
                 granted = permissionStatus.overlayGranted,
                 onClick = { DynamicIslandPermissions.openOverlayPermissionSettings(context) },
@@ -481,6 +501,11 @@ fun DynamicIslandPreferences(
         }
 
         PreferenceGroup(heading = "Behavior & Gestures") {
+            SwitchPreference(
+                adapter = hideStatusBarAdapter,
+                label = "Hide status bar when Dynamic Island is active",
+                description = "Hides the launcher status bar while a Dynamic Island activity is visible",
+            )
             SwitchPreference(
                 adapter = autoHideFullscreenAdapter,
                 label = "Auto-hide in fullscreen",
