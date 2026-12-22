@@ -264,6 +264,7 @@ class DynamicIslandController @Inject constructor(
                 } else {
                     val queue = buildPriorityQueue(snapshot, smCfg.moduleFilter)
                     val clampedIndex = if (queue.isEmpty()) 0 else selIdx.coerceIn(0, queue.lastIndex)
+                    val primary = queue.getOrNull(clampedIndex)
                     val mediaActive = primary is DynamicIslandItem.MediaItem ||
                         queue.any { it is DynamicIslandItem.MediaItem && it.isPlaying }
                     SmartspaceInteractiveState(

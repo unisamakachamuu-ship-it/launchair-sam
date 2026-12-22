@@ -206,7 +206,7 @@ fun InteractiveSmartspaceView(
             ComposeBottomSheet.show(context = launcher) {
                 WeatherDetailSheetContent(
                     item = weather,
-                    onRefresh = { controller.weatherCollector.refreshNow() },
+                    onRefresh = { controller.weatherCollector.refreshWeather(force = true) },
                     onDismiss = { close(animate = true) },
                 )
             }
@@ -437,7 +437,7 @@ fun InteractiveSmartspaceView(
                 ) {
                     WeatherDetailSheetContent(
                         item = weather,
-                        onRefresh = { controller.weatherCollector.refreshNow() },
+                        onRefresh = { controller.weatherCollector.refreshWeather(force = true) },
                         onDismiss = { dialogWeatherItem = null },
                     )
                 }
