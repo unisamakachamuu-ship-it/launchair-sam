@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<app.lawnchair.smartspace.DoubleShadowTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/EnhancedSmartspaceTextSubtitle"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:drawablePadding="@dimen/enhanced_smartspace_notification_badge_icon_padding"
+    android:ellipsize="none"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:textColor="?android:attr/textColorPrimary" />
