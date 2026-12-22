@@ -2,7 +2,6 @@
 
 package app.lawnchair.smartspace
 
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
@@ -17,12 +16,8 @@ import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -30,10 +25,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -44,7 +39,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,7 +67,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -96,7 +89,6 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -147,7 +139,6 @@ import app.lawnchair.views.ComposeBottomSheet
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
 import com.android.launcher3.util.Themes
-import com.android.launcher3.views.ActivityContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -180,18 +171,18 @@ fun InteractiveSmartspaceView(
     val openReplyFlow: (DynamicIslandItem.NotificationItem) -> Unit = { notifItem ->
         val launcher = findLauncherContext(context)
         if (launcher != null) {
-            ComposeBottomSheet.show(context = launcher) {
+            ComposeBottomSheet.show(launcher) {
                 InlineReplySheetContent(
                     item = notifItem,
                     onSendReply = { text ->
                         controller.sendNotificationReply(notifItem, text)
                     },
                     onOpenApp = {
-                        close(animate = true)
+                        close(true)
                         controller.openItemApp(notifItem)
                     },
                     onDismiss = {
-                        close(animate = true)
+                        close(true)
                     },
                 )
             }
@@ -203,11 +194,11 @@ fun InteractiveSmartspaceView(
     val openWeatherFlow: (DynamicIslandItem.WeatherItem) -> Unit = { weather ->
         val launcher = findLauncherContext(context)
         if (launcher != null) {
-            ComposeBottomSheet.show(context = launcher) {
+            ComposeBottomSheet.show(launcher) {
                 WeatherDetailSheetContent(
                     item = weather,
                     onRefresh = { controller.weatherCollector.refreshWeather(force = true) },
-                    onDismiss = { close(animate = true) },
+                    onDismiss = { close(true) },
                 )
             }
         } else {
@@ -315,7 +306,7 @@ fun InteractiveSmartspaceView(
                 .weight(1f),
             shape = RoundedCornerShape(22.dp),
             color = animatedCardColor,
-            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+            border = BorderStroke(1.dp, borderColor),
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
         ) {
